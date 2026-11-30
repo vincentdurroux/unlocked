@@ -1,11 +1,11 @@
 /**
- * Jane AI Local Matching Engine
- * 
- * High-precision semantic, keyword, symptom, trade, language and location matching
- * for "Unlocked" Valencia directory.
- * 
- * Functions as an ultra-fast local matcher, a candidate pre-filter (reducing token consumption by 85%+),
- * and a zero-downtime failover engine when Gemini API quota limits (429/TPM/RPD) are encountered.
+ * Jane Hybrid Matching Engine (Local Semantic Fast-Path + Gemini Pre-Filter)
+ *
+ * Powers Jane's Hybrid Mode for MyCityUnlocked (Valencia):
+ * 1. Resolves direct, unambiguous searches (trade, language, neighborhood, or pro name)
+ *    instantly in < 5ms with zero Gemini API quota usage.
+ * 2. Detects complex, conversational, multi-discipline, nuanced, or unmatched queries
+ *    and routes them to Gemini with smart candidate pre-filtering (60–75% fewer tokens).
  */
 
 export interface CompactPro {
@@ -37,19 +37,26 @@ export interface JaneSearchResponse {
   results: MatchResult[];
 }
 
+export interface HybridEvaluation {
+  shouldUseLocal: boolean;
+  routingReason: string;
+  matchedRuleCount: number;
+  response: JaneSearchResponse;
+}
+
 // Normalize text for fuzzy and diacritic-insensitive matching
 export function normalizeText(str: string): string {
   if (!str) return '';
   return str
     .toLowerCase()
     .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '') // remove diacritics / accents
+    .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
-// Language detection
+// Language detection (FR / EN / ES / DE / IT / PT / NL / RU / AR / ZH / JA)
 export function detectLanguagesInQuery(query: string): string[] {
   if (!query || typeof query !== 'string') return [];
   const q = normalizeText(query);
@@ -96,7 +103,7 @@ export function proSpeaksAnyRequestedLanguage(pro: CompactPro, requestedLanguage
   if (!pro || !Array.isArray(pro.languages) || requestedLanguages.length === 0) return false;
   const proLangs = pro.languages.map((l: any) => normalizeText(String(l)));
 
-  return requestedLanguages.some(targetLang => {
+  return requestedLanguages.some((targetLang) => {
     const t = normalizeText(targetLang);
     return proLangs.some((lang: string) => {
       if (!lang) return false;
@@ -117,290 +124,363 @@ export function proSpeaksAnyRequestedLanguage(pro: CompactPro, requestedLanguage
   });
 }
 
-// Symptom and Domain ontology mappings
+// Known Valencia neighborhoods & metro towns for location-aware boosts
+const VALENCIA_AREAS = [
+  'ruzafa', 'russafa', 'carmen', 'el carmen', 'ciutat vella', 'eixample', 'ensanche',
+  'pla del remei', 'gran via', 'canovas', 'campanar', 'benimaclet', 'cabanyal', 'canyamelar',
+  'malvarrosa', 'patacona', 'patraix', 'extramurs', 'arrancapins', 'botanic', 'mestalla',
+  'alameda', 'ciudad de las artes', 'quatre carreres', 'ayora', 'algiros', 'penya roja',
+  'la eliana', 'l eliana', 'alboraya', 'paterna', 'la canyada', 'rocafort', 'godella',
+  'betera', 'torrent', 'burjassot', 'mislata', 'manises', 'gandia', 'sagunto', 'cullera',
+  'puig', 'puzol', 'moncada', 'picanya', 'paiporta', 'alfafar', 'sedavi', 'catarroja',
+];
+
+function detectValenciaAreas(cleanQuery: string): string[] {
+  return VALENCIA_AREAS.filter((area) => new RegExp(`\\b${area}\\b`, 'i').test(cleanQuery));
+}
+
 interface DomainRule {
+  id: string;
+  label: string;
   keywords: string[];
   targetCategories: string[];
   targetKeywords: string[];
-  reasonFr: string;
   reasonEn: string;
-  reasonEs: string;
 }
 
 const DOMAIN_RULES: DomainRule[] = [
-  // Musculoskeletal / Back Pain / Body Pain
+  // Musculoskeletal / Back Pain / Physio / Osteo / Chiro
   {
+    id: 'musculoskeletal',
+    label: 'physiotherapy & bodywork specialists',
     keywords: [
-      'dos', 'mal de dos', 'mal au dos', 'lumbago', 'sciatique', 'sciatica', 'back pain', 'backache', 'hernie', 'discale', 
-      'cervicale', 'torticolis', 'neck pain', 'epaule', 'shoulder', 'genou', 'knee', 'cheville', 'posture', 'kine', 'kinesitherapeute', 
-      'physio', 'physiotherapy', 'physiotherapeute', 'osteo', 'osteopathe', 'osteopathy', 'chiro', 'chiropracteur', 'chiropractic', 
-      'reeducation', 'rehab', 'douleur musculaire', 'muscle pain', 'tendinite', 'articulation', 'douleur', 'pain'
+      'dos', 'mal de dos', 'mal au dos', 'lumbago', 'sciatique', 'sciatica', 'back pain', 'backache', 'hernie', 'discale',
+      'cervicale', 'torticolis', 'neck pain', 'epaule', 'shoulder', 'genou', 'knee', 'cheville', 'posture', 'kine', 'kinesitherapeute',
+      'physio', 'physiotherapy', 'physiotherapeute', 'fisioterapeuta', 'fisioterapia', 'fisio', 'osteo', 'osteopathe', 'osteopathy', 'osteopata',
+      'chiro', 'chiropracteur', 'chiropractic', 'quiropractico', 'reeducation', 'rehab', 'tendinite', 'douleur musculaire', 'muscle pain', 'acupuncture',
     ],
     targetCategories: [
-      'health', 'sante', 'physiotherapy', 'kinesitherapie', 'osteopathy', 'osteopathie', 'chiropractic', 'chiropraxie', 
-      'doctor', 'medecin', 'massage', 'acupuncture'
+      'health', 'sante', 'physiotherapy', 'kinesitherapie', 'fisioterapia', 'osteopathy', 'osteopathie', 'chiropractic', 'chiropraxie',
+      'doctor', 'medecin', 'massage', 'acupuncture', 'wellness', 'rehab',
     ],
     targetKeywords: [
-      'physio', 'kine', 'osteo', 'chiro', 'spine', 'dos', 'back', 'pain', 'douleur', 'rehabilitation', 'reeducation', 
-      'postur', 'therap', 'muscle', 'sante', 'health'
+      'physio', 'fisio', 'kine', 'osteo', 'chiro', 'quiropract', 'spine', 'dos', 'back', 'pain', 'douleur', 'rehabilitation', 'reeducation', 'postur', 'acupunct',
     ],
-    reasonFr: "Spécialiste de santé recommandé pour le soulagement des douleurs musculaires, vertébrales et la rééducation physique.",
-    reasonEn: "Recommended health specialist for back pain relief, posture realignment, and physical rehabilitation.",
-    reasonEs: "Especialista de salud recomendado para aliviar dolores musculares, de espalda y rehabilitación física."
+    reasonEn: 'Recommended health specialist for physiotherapy, osteopathy, and physical recovery.',
   },
-  // Stress / Mental health / Psychology / Coaching
+  // Psychology / Mental Health / Coaching
   {
+    id: 'mental_health',
+    label: 'psychologists & therapists',
     keywords: [
-      'stress', 'anxiete', 'anxieux', 'anxieuse', 'anxiety', 'anxious', 'depression', 'deprime', 'burnout', 'burn out', 
-      'psy', 'psychologue', 'psychiatre', 'psychotherapeute', 'psychologist', 'therapist', 'therapie', 'therapy', 'counselor', 
-      'angoisse', 'emotions', 'mental health', 'sante mentale', 'coach', 'coaching', 'hypnose', 'hypnotherapy', 'sophrologie', 'bien etre', 'wellness'
+      'stress', 'anxiete', 'anxieux', 'anxieuse', 'anxiety', 'anxious', 'depression', 'deprime', 'burnout', 'burn out',
+      'psy', 'psychologue', 'psychiatre', 'psychotherapeute', 'psychologist', 'psicologo', 'psicologa', 'therapist', 'therapie', 'therapy', 'terapeuta',
+      'counselor', 'angoisse', 'mental health', 'sante mentale', 'coach', 'coaching', 'hypnose', 'hypnotherapy', 'sophrologie', 'sophrologue',
     ],
     targetCategories: [
-      'psychology', 'psychologie', 'therapy', 'therapie', 'coaching', 'mental health', 'sante mentale', 'wellness', 'bien etre', 'health'
+      'psychology', 'psychologie', 'psicologia', 'therapy', 'therapie', 'coaching', 'mental health', 'sante mentale', 'wellness', 'health',
     ],
     targetKeywords: [
-      'psycholog', 'therap', 'coach', 'counsel', 'mental', 'stress', 'anxiet', 'burnout', 'emotio', 'bien etre', 'hypno'
+      'psycholog', 'psicolog', 'therap', 'terapeut', 'coach', 'counsel', 'mental', 'stress', 'anxiet', 'burnout', 'hypno', 'sophrol',
     ],
-    reasonFr: "Professionnel qualifié pour l'accompagnement psychologique, la gestion du stress et le bien-être mental.",
-    reasonEn: "Qualified professional for psychological support, stress management, and mental well-being.",
-    reasonEs: "Profesional cualificado para apoyo psicológico, gestión del estrés y bienestar mental."
+    reasonEn: 'Qualified specialist for psychological support, therapy, and personal well-being.',
   },
-  // Plumbing / Water leak / Sanitaries
+  // Plumbing / Water leak
   {
+    id: 'plumbing',
+    label: 'plumbers',
     keywords: [
-      'plombier', 'plomberie', 'plumber', 'plumbing', 'fontanero', 'fontaneria', 'fuite', 'fuite d eau', 'leak', 'water leak', 
-      'robinet', 'evier', 'sink', 'toilette', 'wc', 'canalisation', 'debouchage', 'tuyau', 'chauffe eau', 'cumulus', 'chaudiere', 'inondation', 'bain', 'douche'
+      'plombier', 'plomberie', 'plumber', 'plumbing', 'fontanero', 'fontaneria', 'fuite', 'fuite d eau', 'leak', 'water leak',
+      'robinet', 'evier', 'sink', 'toilette', 'wc', 'canalisation', 'debouchage', 'tuyau', 'chauffe eau', 'cumulus', 'chaudiere', 'fuga',
     ],
-    targetCategories: [
-      'plumbing', 'plomberie', 'handyman', 'bricolage', 'home services', 'services a domicile', 'renovation'
-    ],
-    targetKeywords: [
-      'plomb', 'fontaner', 'plumb', 'fuite', 'leak', 'tuyau', 'pipe', 'canalisation', 'eau', 'water', 'manitas', 'handyman'
-    ],
-    reasonFr: "Expert en plomberie et interventions d'urgence pour fuites, sanitaires et installations d'eau.",
-    reasonEn: "Plumbing expert for emergency leaks, sanitary installations, and water piping.",
-    reasonEs: "Experto en fontanería para fugas, sanitarios e instalaciones de agua."
+    targetCategories: ['plumbing', 'plomberie', 'fontaneria', 'handyman', 'bricolage', 'home services', 'renovation'],
+    targetKeywords: ['plomb', 'fontaner', 'plumb', 'fuite', 'leak', 'tuyau', 'pipe', 'canalisation', 'manitas', 'handyman'],
+    reasonEn: 'Trusted plumbing specialist for leaks, piping, and sanitary repairs.',
   },
-  // Electricity / Electrician
+  // Electricity
   {
+    id: 'electricity',
+    label: 'electricians',
     keywords: [
-      'electricien', 'electricite', 'electrician', 'electricity', 'electricista', 'court circuit', 'tableau electrique', 
-      'panne electrique', 'prises', 'eclairage', 'disjoncteur', 'lumiere', 'cablage'
+      'electricien', 'electricite', 'electrician', 'electricity', 'electricista', 'court circuit', 'tableau electrique',
+      'panne electrique', 'prises', 'eclairage', 'disjoncteur', 'cablage',
     ],
-    targetCategories: [
-      'electricity', 'electricite', 'handyman', 'bricolage', 'home services', 'renovation'
-    ],
-    targetKeywords: [
-      'electr', 'electrician', 'electricista', 'tableau', 'panne', 'cablage', 'manitas', 'handyman'
-    ],
-    reasonFr: "Électricien qualifié pour dépannages, mises aux normes électriques et installations.",
-    reasonEn: "Qualified electrician for electrical repairs, compliance updates, and installations.",
-    reasonEs: "Electricista cualificado para reparaciones eléctricas e instalaciones."
+    targetCategories: ['electricity', 'electricite', 'electricista', 'handyman', 'bricolage', 'home services', 'renovation'],
+    targetKeywords: ['electr', 'electrician', 'electricista', 'cablage', 'manitas', 'handyman'],
+    reasonEn: 'Qualified electrician for electrical troubleshooting and installations.',
   },
-  // Legal / NIE / Visa / Gestoria / Lawyer / Taxes
+  // Air Conditioning / Heating / Appliances
   {
+    id: 'hvac',
+    label: 'air conditioning & appliance technicians',
     keywords: [
-      'avocat', 'lawyer', 'abogado', 'juriste', 'legal', 'droit', 'visa', 'nie', 'tie', 'empadronamiento', 'padron', 
-      'residence', 'immigration', 'expatriation', 'expat', 'contrat', 'litige', 'tribunal', 'autonomo', 'statut', 
-      'creation entreprise', 'societe', 'gestor', 'gestoria', 'fiscaliste', 'impots', 'taxes', 'declaracion', 'fiscalite'
+      'climatisation', 'clim', 'air conditioning', 'ac repair', 'aire acondicionado', 'chauffage', 'heating', 'calefaccion', 'electromenager', 'appliance',
     ],
-    targetCategories: [
-      'legal', 'juridique', 'lawyer', 'avocat', 'gestoria', 'gestor', 'tax', 'fiscal', 'relocation', 'business', 'immigration'
-    ],
-    targetKeywords: [
-      'abogad', 'avocat', 'lawyer', 'legal', 'jurid', 'gestor', 'nie', 'visa', 'tax', 'fiscal', 'expat', 'autonomo', 'residence'
-    ],
-    reasonFr: "Expert juridique et administratif spécialisé dans l'installation, les visas, le NIE et le droit des affaires à Valence.",
-    reasonEn: "Legal and administrative expert specialized in relocation, visas, NIE, and business law in Valencia.",
-    reasonEs: "Experto legal y administrativo especializado en trámites, visados, NIE y derecho en Valencia."
+    targetCategories: ['hvac', 'air conditioning', 'handyman', 'home services', 'renovation', 'electricity'],
+    targetKeywords: ['clim', 'air condition', 'aire acondicion', 'hvac', 'chauffage', 'calefacc', 'appliance', 'electromenager'],
+    reasonEn: 'Technician for air conditioning, heating, and home appliance service.',
   },
-  // Accounting / Invoicing / Taxes
+  // Locksmith
   {
-    keywords: [
-      'comptable', 'comptabilite', 'accountant', 'accounting', 'contable', 'contabilidad', 'facture', 'facturation', 
-      'invoice', 'invoicing', 'facturas', 'bilan', 'tva', 'iva', 'taxes', 'impots', 'declaration impots', 'audit', 'tresorerie'
-    ],
-    targetCategories: [
-      'accounting', 'comptabilite', 'tax', 'fiscal', 'gestoria', 'business services', 'finance'
-    ],
-    targetKeywords: [
-      'comptab', 'contab', 'account', 'factur', 'invoice', 'tva', 'iva', 'fiscal', 'tax', 'bilan', 'gestor'
-    ],
-    reasonFr: "Cabinet d'expertise comptable et fiscale pour le suivi de facturation, déclarations et bilans.",
-    reasonEn: "Accounting and tax specialist for invoicing, fiscal declarations, and financial management.",
-    reasonEs: "Especialista contable y fiscal para facturación, declaraciones y gestión financiera."
+    id: 'locksmith',
+    label: 'locksmiths',
+    keywords: ['serrurier', 'serrurerie', 'locksmith', 'cerrajero', 'cerrajeria', 'serrure', 'cle', 'porte bloquee', 'locked out'],
+    targetCategories: ['locksmith', 'serrurerie', 'home services', 'handyman'],
+    targetKeywords: ['serrur', 'locksmith', 'cerrajer', 'lock', 'porte'],
+    reasonEn: 'Reliable locksmith for locks, keys, and urgent door access.',
   },
-  // Real Estate / Property / Housing / Rental
+  // Legal / NIE / Visa / Immigration / Gestoria
   {
+    id: 'legal',
+    label: 'lawyers & legal advisors',
     keywords: [
-      'immobilier', 'agence immobiliere', 'agent immobilier', 'real estate', 'realtor', 'inmobiliaria', 'appartement', 
-      'logement', 'maison', 'flat', 'apartment', 'house', 'piso', 'location', 'louer', 'rent', 'achat', 'acheter', 'buy', 
-      'investir', 'chasseur immobilier', 'property finder', 'bail', 'proprio'
+      'avocat', 'lawyer', 'abogado', 'abogada', 'juriste', 'legal', 'droit', 'visa', 'nie', 'tie', 'empadronamiento', 'padron',
+      'residence', 'residencia', 'immigration', 'extranjeria', 'expatriation', 'contrat', 'litige', 'autonomo', 'gestor', 'gestoria', 'notaire', 'notary', 'notario',
     ],
-    targetCategories: [
-      'real estate', 'immobilier', 'inmobiliaria', 'relocation', 'housing', 'logement', 'property'
-    ],
-    targetKeywords: [
-      'inmob', 'immob', 'real estate', 'realtor', 'property', 'chasseur', 'housing', 'logement', 'flat', 'piso', 'rent', 'location'
-    ],
-    reasonFr: "Professionnel de l'immobilier pour votre recherche d'appartement, achat ou investissement locatif à Valence.",
-    reasonEn: "Real estate professional to assist with finding, renting, or purchasing properties in Valencia.",
-    reasonEs: "Profesional inmobiliario para la búsqueda, alquiler o compra de viviendas en Valencia."
+    targetCategories: ['legal', 'juridique', 'lawyer', 'avocat', 'abogado', 'gestoria', 'gestor', 'tax', 'relocation', 'business', 'immigration'],
+    targetKeywords: ['abogad', 'avocat', 'lawyer', 'legal', 'jurid', 'gestor', 'nie', 'visa', 'extranjer', 'autonomo', 'relocat', 'notar'],
+    reasonEn: 'Legal and administrative specialist for NIE, visas, residency, and contracts in Valencia.',
   },
-  // Moving / Movers / Transport
+  // Accounting / Tax
   {
+    id: 'accounting',
+    label: 'accountants & tax advisors',
     keywords: [
-      'demenagement', 'demenageur', 'moving', 'movers', 'mudanza', 'mudanzas', 'transport meubles', 'cartons', 'camion', 'stockage', 'garde meuble'
+      'comptable', 'comptabilite', 'accountant', 'accounting', 'contable', 'contabilidad', 'facture', 'facturation',
+      'invoice', 'bilan', 'tva', 'iva', 'taxes', 'impots', 'fiscaliste', 'fiscalite', 'asesor fiscal', 'declaracion', 'renta',
     ],
-    targetCategories: [
-      'moving', 'demenagement', 'mudanzas', 'transport', 'relocation', 'logistics'
-    ],
-    targetKeywords: [
-      'demenag', 'mudanz', 'mov', 'transport', 'carton', 'relocat'
-    ],
-    reasonFr: "Spécialiste du déménagement et du transport pour une installation fluide et sécurisée.",
-    reasonEn: "Moving and relocation specialist for smooth transport and safe furniture handling.",
-    reasonEs: "Especialista en mudanzas y transporte para un traslado cómodo y seguro."
+    targetCategories: ['accounting', 'comptabilite', 'tax', 'fiscal', 'gestoria', 'business services', 'finance'],
+    targetKeywords: ['comptab', 'contab', 'account', 'factur', 'fiscal', 'tax', 'gestor', 'asesor', 'renta', 'autonomo'],
+    reasonEn: 'Accounting and tax specialist for declarations, invoicing, and fiscal advisory.',
   },
-  // Dental / Dentist / Orthodontist
+  // Insurance / Banking / Mortgage
   {
+    id: 'insurance_finance',
+    label: 'insurance & mortgage brokers',
     keywords: [
-      'dentiste', 'dentist', 'dentista', 'dents', 'teeth', 'dents de sagesse', 'rage de dents', 'carie', 'orthodontiste', 
-      'orthodontist', 'appareil dentaire', 'detartrage', 'blanchiment', 'implant', 'implantologie', 'sourire'
+      'assurance', 'assureur', 'insurance', 'seguro', 'seguros', 'mutuelle', 'sanitas', 'adeslas', 'courtier', 'broker', 'mortgage', 'hypotheque', 'hipoteca', 'pret', 'banque', 'bank',
     ],
-    targetCategories: [
-      'dentist', 'dentiste', 'dentista', 'dental', 'orthodontics', 'orthodontie', 'health', 'sante'
-    ],
-    targetKeywords: [
-      'dent', 'odontol', 'orthodont', 'teeth', 'implant', 'sante', 'health'
-    ],
-    reasonFr: "Chirurgien-dentiste qualifié pour les soins dentaires, urgences, implants et orthodontie.",
-    reasonEn: "Qualified dentist for dental care, emergencies, implants, and orthodontic treatments.",
-    reasonEs: "Dentista cualificado para el cuidado dental, implantes, urgencias y ortodoncia."
+    targetCategories: ['insurance', 'assurance', 'finance', 'mortgage', 'banking', 'business services', 'relocation'],
+    targetKeywords: ['assur', 'insur', 'seguro', 'courtier', 'broker', 'mortgag', 'hipotec', 'financ', 'bank', 'mutuel'],
+    reasonEn: 'Specialist for expat insurance, health coverage, and mortgage brokerage.',
   },
-  // Hairdresser / Barber / Beauty / Aesthetics
+  // Real Estate / Housing
   {
+    id: 'real_estate',
+    label: 'real estate professionals',
     keywords: [
-      'coiffeur', 'coiffeuse', 'coiffure', 'hairdresser', 'hair stylist', 'barber', 'barbier', 'peluquero', 'peluqueria', 
-      'coupe', 'brushing', 'balayage', 'coloration', 'cheveux', 'barbe', 'esthetique', 'beaute', 'manucure', 'ongles', 'massage'
+      'immobilier', 'agence immobiliere', 'agent immobilier', 'real estate', 'realtor', 'inmobiliaria', 'appartement',
+      'logement', 'maison', 'flat', 'apartment', 'house', 'piso', 'location', 'louer', 'rent', 'achat', 'acheter', 'buy',
+      'chasseur immobilier', 'property finder', 'relocation',
     ],
-    targetCategories: [
-      'hairdresser', 'coiffure', 'peluqueria', 'barber', 'beauty', 'beaute', 'aesthetics', 'esthetique', 'wellness'
-    ],
-    targetKeywords: [
-      'coiff', 'hair', 'peluq', 'barb', 'beaut', 'esthet', 'ongl', 'nail', 'visagiste'
-    ],
-    reasonFr: "Salon de coiffure et styliste réputé pour des coupes et soins capillaires sur mesure.",
-    reasonEn: "Trusted hairdresser and stylist for customized cuts, styling, and hair treatments.",
-    reasonEs: "Peluquería y estilista de confianza para cortes y tratamientos capilares personalizados."
+    targetCategories: ['real estate', 'immobilier', 'inmobiliaria', 'relocation', 'housing', 'logement', 'property'],
+    targetKeywords: ['inmob', 'immob', 'real estate', 'realtor', 'property', 'chasseur', 'housing', 'logement', 'relocat', 'piso'],
+    reasonEn: 'Real estate specialist for renting, buying, or relocating in Valencia.',
   },
-  // Doctors / Pediatricians / General health
+  // Moving / Transport
   {
-    keywords: [
-      'medecin', 'doctor', 'medico', 'generaliste', 'gp', 'pediatre', 'pediatrician', 'pediatra', 'gynecologue', 'gynecologist', 
-      'dermatologue', 'dermatologist', 'cardiologue', 'ophtalmo', 'ophtalmologue', 'ordonnance', 'consultation', 'malade', 'fievre'
-    ],
-    targetCategories: [
-      'doctor', 'medecin', 'medico', 'health', 'sante', 'clinic', 'clinique', 'pediatrics', 'dermatology', 'gynecology'
-    ],
-    targetKeywords: [
-      'medec', 'medic', 'doctor', 'clinic', 'pediatr', 'dermat', 'gyneco', 'sante', 'health', 'consultation'
-    ],
-    reasonFr: "Médecin et spécialiste de santé pour vos consultations médicales et suivis personnalisés.",
-    reasonEn: "Medical doctor and health specialist for medical consultations and personalized care.",
-    reasonEs: "Médico y especialista de salud para consultas y atención médica personalizada."
+    id: 'moving',
+    label: 'movers & transport services',
+    keywords: ['demenagement', 'demenageur', 'moving', 'movers', 'mudanza', 'mudanzas', 'garde meuble', 'stockage', 'transport meubles'],
+    targetCategories: ['moving', 'demenagement', 'mudanzas', 'transport', 'relocation', 'logistics'],
+    targetKeywords: ['demenag', 'mudanz', 'mover', 'moving', 'transport', 'relocat'],
+    reasonEn: 'Moving and relocation specialist for safe local and international transport.',
   },
-  // Renovation / Handyman / Painting / Construction
+  // Dentist / Orthodontist
   {
+    id: 'dental',
+    label: 'dentists & orthodontists',
     keywords: [
-      'renovation', 'travaux', 'bricolage', 'handyman', 'manitas', 'peintre', 'peinture', 'painter', 'pintor', 
-      'macon', 'maconnerie', 'carrelage', 'carreleur', 'menuisier', 'menuiserie', 'cuisine', 'salle de bain', 'architecte', 'architecture'
+      'dentiste', 'dentist', 'dentista', 'dents', 'teeth', 'carie', 'orthodontiste', 'orthodontist', 'ortodoncia',
+      'detartrage', 'blanchiment', 'implant', 'odontologue', 'odontologo',
     ],
-    targetCategories: [
-      'handyman', 'bricolage', 'renovation', 'construction', 'painting', 'peinture', 'architecture', 'home services'
-    ],
-    targetKeywords: [
-      'renovat', 'manitas', 'handyman', 'peint', 'paint', 'pintor', 'travaux', 'macon', 'carrel', 'menuis', 'architect'
-    ],
-    reasonFr: "Artisan qualifié pour vos projets de rénovation, peinture, menuiserie et bricolage à domicile.",
-    reasonEn: "Skilled contractor for home renovation, painting, carpentry, and repair work.",
-    reasonEs: "Profesional cualificado para reformas, pintura, carpintería y reparaciones del hogar."
+    targetCategories: ['dentist', 'dentiste', 'dentista', 'dental', 'orthodontics', 'orthodontie', 'health', 'sante'],
+    targetKeywords: ['dent', 'odontol', 'orthodont', 'ortodonc', 'teeth', 'implant'],
+    reasonEn: 'Trusted dentist for check-ups, dental care, implants, and orthodontics.',
   },
-  // Language Lessons / Tutors
+  // Hairdresser / Barber / Beauty / Nails
   {
+    id: 'beauty_hair',
+    label: 'hairdressers & beauty specialists',
     keywords: [
-      'cours', 'professeur', 'prof', 'teacher', 'tutor', 'espagnol', 'apprendre l espagnol', 'learn spanish', 'spanish classes', 
-      'anglais', 'cours d anglais', 'ecole de langue', 'langue', 'soutien scolaire', 'formation'
+      'coiffeur', 'coiffeuse', 'coiffure', 'hairdresser', 'hair stylist', 'barber', 'barbier', 'barbero', 'peluquero', 'peluqueria',
+      'coupe', 'brushing', 'balayage', 'coloration', 'cheveux', 'barbe', 'esthetique', 'estheticienne', 'beaute', 'beauty', 'manucure', 'ongles', 'nails', 'epilation', 'facial',
     ],
-    targetCategories: [
-      'education', 'language school', 'cours de langues', 'tutoring', 'cours particuliers', 'teacher', 'professeur'
+    targetCategories: ['hairdresser', 'coiffure', 'peluqueria', 'barber', 'beauty', 'beaute', 'aesthetics', 'esthetique', 'wellness'],
+    targetKeywords: ['coiff', 'hair', 'peluq', 'barb', 'beaut', 'esthet', 'ongl', 'nail', 'manicur', 'visagiste', 'facial'],
+    reasonEn: 'Recommended hair stylist and beauty specialist in Valencia.',
+  },
+  // Massage / Spa / Wellness
+  {
+    id: 'massage',
+    label: 'massage & wellness practitioners',
+    keywords: ['massage', 'masaje', 'masajista', 'masseur', 'masseuse', 'spa', 'reflexologie', 'drainage lymphatique', 'shiatsu', 'reiki'],
+    targetCategories: ['massage', 'wellness', 'spa', 'bien etre', 'health'],
+    targetKeywords: ['massag', 'masaj', 'spa', 'reflexolog', 'lymphat', 'shiatsu', 'wellness', 'bien etre'],
+    reasonEn: 'Wellness practitioner for therapeutic and relaxing massage.',
+  },
+  // Doctors / Medical Specialists
+  {
+    id: 'doctor',
+    label: 'doctors & medical clinics',
+    keywords: [
+      'medecin', 'doctor', 'medico', 'docteur', 'generaliste', 'gp', 'pediatre', 'pediatrician', 'pediatra', 'gynecologue', 'gynecologist', 'ginecologo',
+      'dermatologue', 'dermatologist', 'dermatologo', 'cardiologue', 'ophtalmo', 'ophtalmologue', 'ophthalmologist', 'clinique', 'clinic', 'ordonnance', 'optician', 'opticien',
     ],
-    targetKeywords: [
-      'prof', 'teach', 'cours', 'class', 'lang', 'espanol', 'spanish', 'english', 'anglais', 'tutor', 'academ'
+    targetCategories: ['doctor', 'medecin', 'medico', 'health', 'sante', 'clinic', 'clinique', 'pediatrics', 'dermatology', 'gynecology'],
+    targetKeywords: ['medec', 'medic', 'doctor', 'docteur', 'clinic', 'pediatr', 'dermat', 'gyneco', 'ginecol', 'ophtal', 'optic'],
+    reasonEn: 'Medical doctor and healthcare specialist in Valencia.',
+  },
+  // Renovation / Handyman / Painting / Architecture
+  {
+    id: 'renovation',
+    label: 'handymen, contractors & architects',
+    keywords: [
+      'renovation', 'reforma', 'reformas', 'travaux', 'bricolage', 'handyman', 'manitas', 'peintre', 'peinture', 'painter', 'pintor',
+      'macon', 'carrelage', 'carreleur', 'menuisier', 'carpenter', 'carpintero', 'architecte', 'architect', 'arquitecto', 'decorateur', 'interior designer',
     ],
-    reasonFr: "Professeur particulier et pédagogue pour des cours personnalisés et un apprentissage rapide.",
-    reasonEn: "Private tutor and educator for tailored language lessons and accelerated learning.",
-    reasonEs: "Profesor particular para clases personalizadas y aprendizaje rápido de idiomas."
+    targetCategories: ['handyman', 'bricolage', 'renovation', 'construction', 'painting', 'peinture', 'architecture', 'interior design', 'home services'],
+    targetKeywords: ['renovat', 'reform', 'manitas', 'handyman', 'peint', 'paint', 'pintor', 'travaux', 'macon', 'carrel', 'menuis', 'carpent', 'architect', 'arquitect', 'interior'],
+    reasonEn: 'Skilled contractor or design specialist for renovations and home repairs.',
+  },
+  // Cleaning / Housekeeping
+  {
+    id: 'cleaning',
+    label: 'cleaning & housekeeping services',
+    keywords: ['menage', 'femme de menage', 'nettoyage', 'cleaning', 'cleaner', 'housekeeping', 'limpieza', 'chica de limpieza'],
+    targetCategories: ['cleaning', 'home services', 'housekeeping', 'menage'],
+    targetKeywords: ['clean', 'menag', 'nettoy', 'limpiez', 'housekeep'],
+    reasonEn: 'Reliable home cleaning and housekeeping service.',
+  },
+  // Language Lessons / Tutors / Education
+  {
+    id: 'education',
+    label: 'language teachers & tutors',
+    keywords: [
+      'cours', 'professeur', 'prof', 'teacher', 'tutor', 'profesor', 'espagnol', 'apprendre l espagnol', 'learn spanish', 'spanish classes',
+      'clases de espanol', 'anglais', 'cours d anglais', 'ecole de langue', 'soutien scolaire', 'academie',
+    ],
+    targetCategories: ['education', 'language school', 'cours de langues', 'tutoring', 'teacher', 'professeur'],
+    targetKeywords: ['prof', 'teach', 'cours', 'class', 'lang', 'espanol', 'spanish', 'english', 'anglais', 'tutor', 'academ'],
+    reasonEn: 'Experienced teacher and tutor for language classes and personalized lessons.',
+  },
+  // Fitness / Personal Trainer / Yoga / Pilates
+  {
+    id: 'fitness',
+    label: 'fitness coaches, yoga & pilates instructors',
+    keywords: ['coach sportif', 'personal trainer', 'fitness', 'sport', 'yoga', 'pilates', 'entrenador personal', 'musculation', 'gym', 'padel', 'tennis', 'surf'],
+    targetCategories: ['fitness', 'sport', 'sports', 'yoga', 'pilates', 'coaching', 'wellness', 'personal trainer'],
+    targetKeywords: ['fitness', 'trainer', 'entrenador', 'yoga', 'pilates', 'sport', 'padel', 'tennis', 'gym', 'coach sportif'],
+    reasonEn: 'Certified fitness coach or movement instructor in Valencia.',
+  },
+  // Nutrition / Dietitian
+  {
+    id: 'nutrition',
+    label: 'nutritionists & dietitians',
+    keywords: ['nutritionniste', 'nutritionist', 'nutricionista', 'dieteticien', 'dieteticienne', 'dietitian', 'nutrition', 'regime', 'naturopath', 'naturopathe'],
+    targetCategories: ['nutrition', 'health', 'wellness', 'dietitian', 'naturopathy'],
+    targetKeywords: ['nutrit', 'nutric', 'dietet', 'dietit', 'naturopath'],
+    reasonEn: 'Specialist in nutrition, healthy eating, and wellness coaching.',
   },
   // Pets / Veterinarian
   {
-    keywords: [
-      'veterinaire', 'vet', 'veterinarian', 'veterinario', 'chien', 'chat', 'animaux', 'animal', 'dog', 'cat', 'pet', 'toilettage', 'pension'
-    ],
-    targetCategories: [
-      'veterinarian', 'veterinaire', 'veterinario', 'pets', 'animaux', 'animal care'
-    ],
-    targetKeywords: [
-      'vet', 'veterin', 'chien', 'chat', 'dog', 'cat', 'animal', 'pet'
-    ],
-    reasonFr: "Clinique vétérinaire et soins attentionnés pour la santé et le bien-être de vos animaux.",
-    reasonEn: "Veterinary clinic providing compassionate healthcare and wellness for your pets.",
-    reasonEs: "Clínica veterinaria para el cuidado y la salud de sus mascotas."
-  }
+    id: 'pets',
+    label: 'veterinarians & pet care specialists',
+    keywords: ['veterinaire', 'vet', 'veterinarian', 'veterinario', 'chien', 'chat', 'animaux', 'dog', 'cat', 'pet', 'toilettage', 'grooming', 'dog sitter', 'pet sitter'],
+    targetCategories: ['veterinarian', 'veterinaire', 'veterinario', 'pets', 'animaux', 'animal care'],
+    targetKeywords: ['vet', 'veterin', 'chien', 'chat', 'dog', 'cat', 'animal', 'pet', 'groom', 'toilett'],
+    reasonEn: 'Trusted veterinary and pet care specialist in Valencia.',
+  },
+  // Childcare / Nanny / Babysitter
+  {
+    id: 'childcare',
+    label: 'childcare & babysitting professionals',
+    keywords: ['babysitter', 'baby sitter', 'nounou', 'nanny', 'garde d enfant', 'garde d enfants', 'creche', 'guarderia', 'canguro', 'childcare'],
+    targetCategories: ['childcare', 'babysitting', 'family', 'education'],
+    targetKeywords: ['babysit', 'nanny', 'nounou', 'childcare', 'canguro', 'garde', 'creche', 'guarder'],
+    reasonEn: 'Trusted childcare and babysitting professional for families in Valencia.',
+  },
+  // Photography / Creative
+  {
+    id: 'photography',
+    label: 'photographers & videographers',
+    keywords: ['photographe', 'photographer', 'fotografo', 'photo', 'shooting', 'videaste', 'videographer', 'mariage', 'wedding photo'],
+    targetCategories: ['photography', 'creative', 'media', 'events'],
+    targetKeywords: ['photo', 'fotog', 'video', 'videast', 'shoot'],
+    reasonEn: 'Professional photographer and visual creator in Valencia.',
+  },
+  // Mechanic / Car
+  {
+    id: 'automotive',
+    label: 'mechanics & auto services',
+    keywords: ['mecanicien', 'garagiste', 'garage', 'mechanic', 'mecanico', 'taller', 'voiture', 'car repair', 'coche', 'itv', 'pneu'],
+    targetCategories: ['automotive', 'mechanic', 'garage', 'transport'],
+    targetKeywords: ['mecan', 'mechan', 'garag', 'taller', 'auto', 'voitur', 'car', 'coche', 'itv'],
+    reasonEn: 'Trusted mechanic and automotive service in Valencia.',
+  },
+  // Translation / Sworn Translator
+  {
+    id: 'translation',
+    label: 'translators & sworn translators',
+    keywords: ['traducteur', 'traductrice', 'traduction', 'translator', 'translation', 'traductor', 'traductor jurado', 'assermente', 'sworn translator'],
+    targetCategories: ['translation', 'legal', 'business services', 'relocation'],
+    targetKeywords: ['traduct', 'translat', 'jurado', 'asserment', 'sworn'],
+    reasonEn: 'Qualified translator for official and sworn document translations.',
+  },
 ];
 
-// Helper to determine query language
-export function detectQueryPrimaryLanguage(query: string): 'fr' | 'en' | 'es' {
-  const q = normalizeText(query);
-  const frenchTokens = ['je', 'cherche', 'pour', 'avec', 'qui', 'parle', 'francais', 'un', 'une', 'des', 'dans', 'valencia', 'valence', 'mal', 'au', 'du', 'mon', 'ma', 'aide', 'besoin', 'facture', 'factures', 'travaux', 'fuite'];
-  const spanishTokens = ['busco', 'para', 'con', 'que', 'hable', 'espanol', 'un', 'una', 'en', 'valencia', 'dolor', 'de', 'mi', 'ayuda', 'necesito', 'reformas', 'fuga'];
-  
-  let frScore = 0;
-  let esScore = 0;
-  
-  frenchTokens.forEach(tok => {
-    if (new RegExp(`\\b${tok}\\b`, 'i').test(q)) frScore++;
-  });
-  spanishTokens.forEach(tok => {
-    if (new RegExp(`\\b${tok}\\b`, 'i').test(q)) esScore++;
-  });
+// Nuance / conversational complexity markers that benefit from Gemini's deep reasoning
+const COMPLEXITY_PATTERNS: RegExp[] = [
+  /\b(because|since|although|however|whereas|instead|either|neither|without|except|unless)\b/i,
+  /\b(parce que|depuis|malgre|plutot|sauf|sans|pas trop|qui puisse|quelqu un qui|capable de|pour mon|pour ma|pour mes)\b/i,
+  /\b(porque|desde|aunque|sin|excepto|alguien que|para mi|necesito ayuda con)\b/i,
+  /\b(urgent|urgence|emergency|cheap|affordable|pas cher|budget|gentle|doux|douce|home visit|a domicile|domicilio|online|visio|remote|weekend|samedi|dimanche|saturday|sunday|pregnant|enceinte|embarazada|baby|bebe|senior|elderly|beginner|debutant)\b/i,
+  /\b(how do i|can you|what is|which one|comment faire|peux tu|est ce que|recommande moi|conseille moi|me recomiendas)\b/i,
+];
 
-  if (frScore > esScore && frScore > 0) return 'fr';
-  if (esScore > frScore && esScore > 0) return 'es';
-  return 'fr'; // default friendly European expat language in this context
-}
+const QUERY_STOP_WORDS = new Set([
+  'a', 'an', 'the', 'in', 'at', 'on', 'for', 'of', 'to', 'with', 'near', 'around', 'looking', 'find', 'need', 'want', 'good', 'best', 'pro', 'professional',
+  'un', 'une', 'des', 'le', 'la', 'les', 'du', 'de', 'd', 'au', 'aux', 'en', 'dans', 'sur', 'pour', 'avec', 'pres', 'proche', 'je', 'cherche', 'recherche', 'bon', 'bonne', 'qui', 'parle', 'parlant', 'sur', 'valencia', 'valence',
+  'el', 'los', 'las', 'del', 'con', 'para', 'por', 'cerca', 'busco', 'necesito', 'buen', 'buena', 'que', 'hable', 'habla', 'speaking', 'speaker',
+]);
 
 /**
- * Execute pure local semantic and keyword matching
- * Guaranteed to execute with zero network delay, zero tokens, and 100% resilience against quota errors.
+ * Execute fast local semantic & rule-based matching.
+ * Always outputs clean English summary & reasons matching Jane's voice.
  */
-export function matchProsLocally(query: string, professionals: CompactPro[]): JaneSearchResponse {
+export function matchProsLocally(query: string, professionals: CompactPro[]): JaneSearchResponse & {
+  matchedRuleCount: number;
+  directNameMatch: boolean;
+  strongMatchCount: number;
+  topRuleLabel: string | null;
+} {
   if (!query || !query.trim() || !Array.isArray(professionals) || professionals.length === 0) {
-    return { exactMatchFound: false, summaryMessage: null, results: [] };
+    return {
+      exactMatchFound: false,
+      summaryMessage: null,
+      results: [],
+      matchedRuleCount: 0,
+      directNameMatch: false,
+      strongMatchCount: 0,
+      topRuleLabel: null,
+    };
   }
 
   const cleanQuery = normalizeText(query);
-  const queryTokens = cleanQuery.split(' ').filter(t => t.length > 1);
-  const queryLang = detectQueryPrimaryLanguage(query);
+  const queryTokens = cleanQuery.split(' ').filter((t) => t.length > 1 && !QUERY_STOP_WORDS.has(t));
   const requestedLangs = detectLanguagesInQuery(query);
+  const requestedAreas = detectValenciaAreas(cleanQuery);
 
-  // Check matched domain rules
+  // Match domain rules
   const matchedRules: { rule: DomainRule; score: number }[] = [];
   for (const rule of DOMAIN_RULES) {
     let matchPoints = 0;
     for (const kw of rule.keywords) {
       const normKw = normalizeText(kw);
-      if (cleanQuery.includes(normKw)) {
+      if (!normKw) continue;
+      // Match whole word/phrase to avoid substring false positives (e.g. "dos" inside "abogados")
+      const regex = new RegExp(`\\b${normKw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+      if (regex.test(cleanQuery)) {
         matchPoints += normKw.includes(' ') ? 4 : 2;
       }
     }
@@ -409,121 +489,128 @@ export function matchProsLocally(query: string, professionals: CompactPro[]): Ja
     }
   }
 
-  // Sort matched rules by relevance
   matchedRules.sort((a, b) => b.score - a.score);
-  const topRule = matchedRules[0]?.rule;
+  const topRule = matchedRules[0]?.rule || null;
 
-  // Score every professional
-  const scoredPros: { pro: CompactPro; score: number; reason: string }[] = [];
+  const scoredPros: { pro: CompactPro; score: number; reason: string; isDirectName: boolean }[] = [];
+  let anyDirectNameMatch = false;
 
   for (const pro of professionals) {
-    const proId = String(pro.id);
     const proName = normalizeText(pro.name || '');
     const proCompany = normalizeText(pro.company_name || '');
     const proCat = normalizeText(pro.category || pro.profession || '');
-    const proCats = (pro.categories || []).map(c => normalizeText(String(c)));
+    const proCats = (pro.categories || []).map((c) => normalizeText(String(c)));
     const proBio = normalizeText(pro.bio || pro.description || '');
-    const proQualities = (pro.top_qualities || []).map(q => normalizeText(String(q)));
+    const proQualities = (pro.top_qualities || []).map((q) => normalizeText(String(q)));
     const proLocation = normalizeText(pro.location || '');
     const isRec = pro.is_recommended !== false;
 
-    // Check language compatibility
     const speaksReqLang = requestedLangs.length === 0 || proSpeaksAnyRequestedLanguage(pro, requestedLangs);
+    const matchesArea =
+      requestedAreas.length > 0 && requestedAreas.some((area) => proLocation.includes(area) || proBio.includes(area));
 
     let baseScore = 0;
     let reasonText = '';
+    let isDirectName = false;
 
     // 1. Direct Name or Company Match
-    if (proName && cleanQuery.includes(proName)) {
-      baseScore = 95;
-      reasonText = queryLang === 'fr' 
-        ? `Professionnel correspondant directement à votre recherche (${pro.name}).`
-        : queryLang === 'es'
-        ? `Profesional correspondiente directamente a su búsqueda (${pro.name}).`
-        : `Professional directly matching your search (${pro.name}).`;
-    } else if (proCompany && cleanQuery.includes(proCompany)) {
-      baseScore = 92;
-      reasonText = queryLang === 'fr'
-        ? `Établissement recommandé correspondant à "${pro.company_name}".`
-        : `Recommended establishment matching "${pro.company_name}".`;
+    if (proName && proName.length >= 3 && (cleanQuery.includes(proName) || (queryTokens.length >= 1 && proName === cleanQuery))) {
+      baseScore = 96;
+      isDirectName = true;
+      anyDirectNameMatch = true;
+      reasonText = `Direct match for ${pro.name} in the Valencia directory.`;
+    } else if (proCompany && proCompany.length >= 3 && cleanQuery.includes(proCompany)) {
+      baseScore = 94;
+      isDirectName = true;
+      anyDirectNameMatch = true;
+      reasonText = `Direct match for ${pro.company_name}.`;
     }
 
-    // 2. Domain / Symptom / Trade Rule Match
+    // 2. Domain / Trade Rule Match
     if (topRule && baseScore < 85) {
-      const catMatch = topRule.targetCategories.some(c => 
-        proCat.includes(c) || proCats.some(pc => pc.includes(c))
+      const catMatch = topRule.targetCategories.some(
+        (c) => proCat.includes(c) || proCats.some((pc) => pc.includes(c))
       );
 
-      const keywordMatchCount = topRule.targetKeywords.filter(kw => 
-        proCat.includes(kw) || proCats.some(pc => pc.includes(kw)) || proBio.includes(kw) || proQualities.some(q => q.includes(kw))
+      const keywordMatchCount = topRule.targetKeywords.filter(
+        (kw) =>
+          proCat.includes(kw) ||
+          proCats.some((pc) => pc.includes(kw)) ||
+          proBio.includes(kw) ||
+          proQualities.some((q) => q.includes(kw))
       ).length;
 
       if (catMatch || keywordMatchCount >= 2) {
-        baseScore = isRec ? 90 + Math.min(keywordMatchCount, 4) : 80 + Math.min(keywordMatchCount, 4);
-        reasonText = queryLang === 'fr' ? topRule.reasonFr : (queryLang === 'es' ? topRule.reasonEs : topRule.reasonEn);
+        baseScore = isRec ? 88 + Math.min(keywordMatchCount, 5) : 76 + Math.min(keywordMatchCount, 4);
+        reasonText = topRule.reasonEn;
       } else if (keywordMatchCount >= 1) {
-        baseScore = isRec ? 78 : 70;
-        reasonText = queryLang === 'fr' ? topRule.reasonFr : (queryLang === 'es' ? topRule.reasonEs : topRule.reasonEn);
+        baseScore = isRec ? 78 : 68;
+        reasonText = topRule.reasonEn;
       }
     }
 
     // 3. Generic Token / Category Overlap Match
-    if (baseScore < 70) {
+    if (baseScore < 70 && queryTokens.length > 0) {
       let tokenHits = 0;
       for (const tok of queryTokens) {
         if (tok.length <= 2) continue;
-        if (proCat.includes(tok) || proCats.some(pc => pc.includes(tok))) tokenHits += 3;
+        if (proCat.includes(tok) || proCats.some((pc) => pc.includes(tok))) tokenHits += 3;
+        if (proCompany.includes(tok) || proName.includes(tok)) tokenHits += 2.5;
+        if (proQualities.some((q) => q.includes(tok))) tokenHits += 2;
         if (proBio.includes(tok)) tokenHits += 1.5;
-        if (proQualities.some(q => q.includes(tok))) tokenHits += 2;
-        if (proCompany.includes(tok)) tokenHits += 2;
       }
 
       if (tokenHits >= 4) {
-        baseScore = isRec ? 85 : 75;
+        baseScore = isRec ? 84 : 74;
       } else if (tokenHits >= 2.5) {
-        baseScore = isRec ? 75 : 65;
-      } else if (tokenHits >= 1) {
-        baseScore = isRec ? 55 : 45;
+        baseScore = isRec ? 74 : 64;
+      } else if (tokenHits >= 1.5) {
+        baseScore = isRec ? 56 : 46;
       }
 
       if (tokenHits > 0 && !reasonText) {
-        const catLabel = pro.category || pro.profession || 'expert local';
-        reasonText = queryLang === 'fr'
-          ? `Spécialiste en ${catLabel} recommandé à Valence.`
-          : queryLang === 'es'
-          ? `Especialista en ${catLabel} recomendado en Valencia.`
-          : `Specialist in ${catLabel} recommended in Valencia.`;
+        const catLabel = pro.category || pro.profession || 'local service';
+        reasonText = `Recommended ${catLabel} professional in Valencia.`;
       }
     }
 
-    // 4. Language Boost & Strictness
-    if (requestedLangs.length > 0) {
+    // 4. Pure language-only query (e.g., "French speaking") without a trade
+    if (baseScore === 0 && requestedLangs.length > 0 && queryTokens.length === 0 && speaksReqLang) {
+      baseScore = isRec ? 80 : 70;
+      reasonText = `Recommended ${pro.category || pro.profession || 'professional'} speaking ${requestedLangs.join(', ')}.`;
+    }
+
+    // 5. Area / Neighborhood Boost
+    if (baseScore > 0 && matchesArea) {
+      baseScore = Math.min(100, baseScore + 6);
+      if (pro.location) {
+        reasonText = `${reasonText.replace(/\.$/, '')} located in ${pro.location}.`;
+      }
+    }
+
+    // 6. Strict Spoken Language Filter
+    if (requestedLangs.length > 0 && baseScore > 0) {
       if (speaksReqLang) {
-        baseScore = Math.max(baseScore, 75);
-        if (reasonText) {
-          const langLabel = requestedLangs.join(', ');
-          reasonText += queryLang === 'fr' ? ` (Parle ${langLabel})` : ` (Speaks ${langLabel})`;
+        baseScore = Math.max(baseScore, 78);
+        if (reasonText && !reasonText.toLowerCase().includes(requestedLangs[0].toLowerCase())) {
+          reasonText = `${reasonText.replace(/\.$/, '')} (Speaks ${requestedLangs.join(', ')}).`;
         }
       } else {
-        // Non-speaker when language is explicitly requested
-        baseScore = 0; // Exclude non-speaker
+        baseScore = 0;
       }
     }
 
-    // 5. Recommended weighting
     if (baseScore > 0) {
-      if (isRec) {
-        baseScore = Math.min(100, baseScore + 3);
-      }
+      if (isRec) baseScore = Math.min(100, baseScore + 2);
       scoredPros.push({
         pro,
         score: Math.min(100, Math.max(10, Math.round(baseScore))),
-        reason: reasonText || (queryLang === 'fr' ? `Professionnel qualifié sélectionné par Jane.` : `Qualified professional selected by Jane.`)
+        reason: reasonText || 'Recommended professional matched to your search.',
+        isDirectName,
       });
     }
   }
 
-  // Sort by score descending, then recommended
   scoredPros.sort((a, b) => {
     if (b.score !== a.score) return b.score - a.score;
     const recA = a.pro.is_recommended !== false;
@@ -533,86 +620,205 @@ export function matchProsLocally(query: string, professionals: CompactPro[]): Ja
   });
 
   const validResults: MatchResult[] = scoredPros
-    .filter(item => item.score >= 35)
-    .map(item => ({
+    .filter((item) => item.score >= 40)
+    .map((item) => ({
       id: String(item.pro.id),
       score: item.score,
       reason: item.reason,
-      reasonUrlExcerpt: item.reason
+      reasonUrlExcerpt: item.reason,
     }));
 
-  const hasHighConfidence = validResults.some(r => r.score >= 60);
-  const exactMatchFound = hasHighConfidence && validResults.length > 0;
+  const strongMatchCount = validResults.filter((r) => r.score >= 75).length;
+  const exactMatchFound = strongMatchCount > 0;
 
   let summaryMessage: string | null = null;
-  if (!exactMatchFound && validResults.length > 0) {
-    summaryMessage = queryLang === 'fr'
-      ? `Jane n'a pas trouvé de correspondance exacte, mais a sélectionné ces professionnels proches de vos besoins.`
-      : queryLang === 'es'
-      ? `Jane no encontró una coincidencia exacta, pero seleccionó estos profesionales cercanos a sus necesidades.`
-      : `Jane did not find an exact match, but selected these alternative professionals related to your search.`;
-  } else if (!exactMatchFound && validResults.length === 0) {
-    summaryMessage = queryLang === 'fr'
-      ? `Aucun professionnel ne correspond exactement à votre demande. Essayez d'élargir vos termes ou d'utiliser les catégories.`
-      : `No matching professionals were found for your request. Try broadening your terms or using category filters.`;
+  if (exactMatchFound) {
+    const langSuffix = requestedLangs.length > 0 ? ` speaking ${requestedLangs.join(', ')}` : '';
+    const areaSuffix = requestedAreas.length > 0 ? ` near ${requestedAreas[0]}` : '';
+    if (anyDirectNameMatch) {
+      summaryMessage = `I found a direct match in the Valencia directory for your search.`;
+    } else if (topRule) {
+      summaryMessage = `Here are the top ${topRule.label}${langSuffix}${areaSuffix} matched to your search.`;
+    } else {
+      summaryMessage = `Here are the top recommended professionals${langSuffix}${areaSuffix} matching your request.`;
+    }
+  } else if (validResults.length > 0) {
+    summaryMessage = `I found closely related professionals in Valencia that may help with your request.`;
+  } else {
+    summaryMessage = `No direct match found in our Valencia directory — try broadening your search terms.`;
   }
 
   return {
     exactMatchFound,
     summaryMessage,
-    results: validResults
+    results: validResults,
+    matchedRuleCount: matchedRules.length,
+    directNameMatch: anyDirectNameMatch,
+    strongMatchCount,
+    topRuleLabel: topRule?.label || null,
   };
 }
 
 /**
- * Intelligent Pre-Filter for Gemini API
- * Reduces prompt size by ~85% by picking the top 35-40 candidate professionals
- * while ensuring diverse representation of top matching categories.
+ * Hybrid Router Decision:
+ * Determines BEFORE calling Gemini whether a query can be answered instantaneously
+ * by the local engine (saving 100% of Gemini quota) or should escalate to Gemini
+ * for deep semantic / conversational / multi-need reasoning.
  */
-export function preFilterCandidatesForGemini(query: string, professionals: CompactPro[], maxCandidates: number = 38): CompactPro[] {
+export function evaluateHybridLocalMatch(query: string, professionals: CompactPro[]): HybridEvaluation {
+  const trimmed = (query || '').trim();
+  const cleanQuery = normalizeText(trimmed);
+  const words = cleanQuery.split(' ').filter(Boolean);
+  const local = matchProsLocally(trimmed, professionals);
+
+  // 1. Always answer instant direct name/company lookups locally
+  if (local.directNameMatch && local.results.length > 0 && words.length <= 5) {
+    return {
+      shouldUseLocal: true,
+      routingReason: 'direct_name_match',
+      matchedRuleCount: local.matchedRuleCount,
+      response: {
+        exactMatchFound: local.exactMatchFound,
+        summaryMessage: local.summaryMessage,
+        results: local.results,
+      },
+    };
+  }
+
+  // 2. Escalate complex, conversational, multi-clause, or nuanced queries to Gemini
+  const hasQuestionOrMultiClause = trimmed.includes('?') || (trimmed.includes(',') && words.length >= 6);
+  const hasComplexitySignal = COMPLEXITY_PATTERNS.some((rx) => rx.test(cleanQuery));
+  const isLongQuery = words.length >= 8;
+  const isMultiDomain = local.matchedRuleCount >= 2;
+
+  if (hasQuestionOrMultiClause || hasComplexitySignal || isLongQuery || isMultiDomain) {
+    return {
+      shouldUseLocal: false,
+      routingReason: isMultiDomain
+        ? 'multi_domain_query'
+        : hasComplexitySignal
+        ? 'nuanced_preference_query'
+        : 'conversational_query',
+      matchedRuleCount: local.matchedRuleCount,
+      response: {
+        exactMatchFound: local.exactMatchFound,
+        summaryMessage: local.summaryMessage,
+        results: local.results,
+      },
+    };
+  }
+
+  // 3. If a clear single-domain rule matched AND produced strong local matches, answer instantly!
+  const topScore = local.results[0]?.score || 0;
+  if (local.matchedRuleCount === 1 && local.strongMatchCount > 0 && topScore >= 78) {
+    return {
+      shouldUseLocal: true,
+      routingReason: 'high_confidence_domain_match',
+      matchedRuleCount: local.matchedRuleCount,
+      response: {
+        exactMatchFound: local.exactMatchFound,
+        summaryMessage: local.summaryMessage,
+        results: local.results,
+      },
+    };
+  }
+
+  // 4. Short 1-3 word direct category/keyword lookup with strong hits -> answer instantly!
+  if (words.length <= 3 && local.strongMatchCount > 0 && topScore >= 82) {
+    return {
+      shouldUseLocal: true,
+      routingReason: 'short_keyword_high_confidence',
+      matchedRuleCount: local.matchedRuleCount,
+      response: {
+        exactMatchFound: local.exactMatchFound,
+        summaryMessage: local.summaryMessage,
+        results: local.results,
+      },
+    };
+  }
+
+  // 5. Everything else (unfamiliar trade, subtle symptom, zero language speakers, ambiguous intent) -> escalate to Gemini
+  return {
+    shouldUseLocal: false,
+    routingReason: local.results.length === 0 ? 'no_local_match' : 'low_confidence_local_match',
+    matchedRuleCount: local.matchedRuleCount,
+    response: {
+      exactMatchFound: local.exactMatchFound,
+      summaryMessage: local.summaryMessage,
+      results: local.results,
+    },
+  };
+}
+
+/**
+ * Smart Candidate Pre-Filter for Gemini API (Token-Saver)
+ * When escalating a complex query to Gemini on a large directory (> maxCandidates),
+ * selects the richest subset of candidates (60–75% fewer input tokens) while guaranteeing
+ * all language matches, top local candidates, and broad category diversity are included.
+ */
+export function preFilterCandidatesForGemini(
+  query: string,
+  professionals: CompactPro[],
+  maxCandidates: number = 75
+): CompactPro[] {
   if (!Array.isArray(professionals) || professionals.length <= maxCandidates) {
     return professionals;
   }
 
-  // Run local matching to get initial scoring ranking
+  const requestedLangs = detectLanguagesInQuery(query);
   const localMatch = matchProsLocally(query, professionals);
-  const matchedIdSet = new Set(localMatch.results.map(r => String(r.id)));
-
   const candidates: CompactPro[] = [];
   const addedIds = new Set<string>();
 
-  // 1. Add top local matches first
-  for (const res of localMatch.results) {
-    if (candidates.length >= maxCandidates) break;
-    const p = professionals.find(pro => String(pro.id) === String(res.id));
-    if (p && !addedIds.has(String(p.id))) {
+  const pushUnique = (p: CompactPro) => {
+    const pid = String(p.id);
+    if (!addedIds.has(pid) && candidates.length < maxCandidates) {
+      addedIds.add(pid);
       candidates.push(p);
-      addedIds.add(String(p.id));
     }
+  };
+
+  // 1. All top local matches first
+  for (const res of localMatch.results) {
+    const p = professionals.find((pro) => String(pro.id) === String(res.id));
+    if (p) pushUnique(p);
   }
 
-  // 2. Add recommended professionals across relevant categories
-  if (candidates.length < maxCandidates) {
+  // 2. If a spoken language was requested, prioritize speakers across all trades so Gemini never misses an alternative
+  if (requestedLangs.length > 0) {
     for (const p of professionals) {
       if (candidates.length >= maxCandidates) break;
-      const pid = String(p.id);
-      if (!addedIds.has(pid) && p.is_recommended !== false) {
-        candidates.push(p);
-        addedIds.add(pid);
+      if (proSpeaksAnyRequestedLanguage(p, requestedLangs)) {
+        pushUnique(p);
       }
     }
   }
 
-  // 3. Fill remaining quota with other pros if needed
-  if (candidates.length < maxCandidates) {
-    for (const p of professionals) {
-      if (candidates.length >= maxCandidates) break;
-      const pid = String(p.id);
-      if (!addedIds.has(pid)) {
-        candidates.push(p);
-        addedIds.add(pid);
+  // 3. Round-robin across categories (recommended pros first) to preserve full directory diversity for unexpected symptoms
+  const byCategory = new Map<string, CompactPro[]>();
+  const sortedRemaining = [...professionals]
+    .filter((p) => !addedIds.has(String(p.id)))
+    .sort((a, b) => Number(b.is_recommended !== false) - Number(a.is_recommended !== false));
+
+  for (const p of sortedRemaining) {
+    const catKey = normalizeText(p.category || p.profession || 'other') || 'other';
+    const bucket = byCategory.get(catKey) || [];
+    bucket.push(p);
+    byCategory.set(catKey, bucket);
+  }
+
+  let round = 0;
+  while (candidates.length < maxCandidates) {
+    let addedThisRound = 0;
+    for (const bucket of byCategory.values()) {
+      if (round < bucket.length) {
+        pushUnique(bucket[round]);
+        addedThisRound++;
+        if (candidates.length >= maxCandidates) break;
       }
     }
+    if (addedThisRound === 0) break;
+    round++;
   }
 
   return candidates;

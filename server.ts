@@ -428,7 +428,7 @@ RULES:
    - Dental/teeth: match Dentists, Orthodontists, Oral Surgeons.
 3. MULTILINGUAL SYNONYMS (EN/FR/ES/CA): Recognize all translations (e.g. coiffeur/peluquero/hairdresser/barber; médecin/médico/doctor/GP; plombier/fontanero/plumber; agent immobilier/inmobiliaria/realtor; kiné/fisioterapeuta/physiotherapist; avocat/abogado/lawyer).
 4. LOCATION: "Valencia" matches Valencia city and metro towns (Ruzafa, Carmen, Campanar, Alboraya, Paterna, Torrent, La Eliana, Bétera, etc.).
-5. SPOKEN LANGUAGE (HIGHEST PRIORITY): If a spoken language is requested ("qui parle français", "French speaking", "habla español", etc.) and matching pros speak it, ONLY return those speakers (score 75-100) and omit non-speakers. If none speak it, return closest trade matches with lower scores and mention it in summaryMessage.
+5. SPOKEN LANGUAGE (HIGHEST PRIORITY): If a spoken language is requested ("qui parle français", "French speaking", "habla español", etc.) and matching pros speak it, ONLY return those speakers (score 75-100) and omit non-speakers. If none speak it, return closest trade matches with lower scores and mention it in summaryMess!ge.
 6. COMPREHENSIVE SCORING: Return ALL matching pros (both Rec=1 community-recommended at 85-95 and Rec=0 Google-sourced at 70-80; adjacent alternatives 20-50). Omit unrelated pros (do NOT output score 0 entries).
 7. ENGLISH & CONCISE OUTPUT: ALWAYS write "summaryMessage" (1-2 friendly first-person English sentences, max 25 words) and each "reasonUrlExcerpt" (1 concise English sentence, max 16 words) in ENGLISH regardless of query language. Set exactMatchFound=true if any result has score >= 40.`;
 
@@ -1594,6 +1594,162 @@ ${JSON.stringify(eventListBrief, null, 2)}`,
     } catch (err: any) {
       console.error("[api] OneSignal push send error:", err);
       return res.status(500).json({ error: err.message || "Erreur serveur lors de l'envoi OneSignal." });
+    }
+  });
+
+  // Google Places API (New) Text Search proxy for Admin Google Pros Finder (Valencia & surrounding towns)
+  // Docs: https://developers.google.com/maps/documentation/places/web-service/text-search?utm_campaign=gmp_mcp_codeassist_v1_aistudio
+  app.post("/api/google-places/search", async (req, res) => {
+    try {
+      const apiKey = (
+        process.env.GOOGLE_MAPS_PLATFORM_KEY ||
+        process.env.VITE_GOOGLE_MAPS_API_KEY ||
+        process.env.GOOGLE_MAPS_API_KEY ||
+        ""
+      ).trim();
+
+      if (!apiKey) {
+        return res.status(503).json({
+          error: "Google Maps Platform API key is not configured on the server.",
+          missingKey: true,
+        });
+      }
+
+      const rawQuery = typeof req.body?.query === "string" ? req.body.query.trim() : "";
+      if (!rawQuery || rawQuery.length < 2) {
+        return res.status(400).json({ error: "Please enter a profession or keyword to search." });
+      }
+      if (rawQuery.length > 160) {
+        return res.status(400).json({ error: "Search query is too long (max 160 characters)." });
+      }
+
+      const centerLat = Number(req.body?.center?.lat);
+      const centerLng = Number(req.body?.center?.lng);
+      const lat = Number.isFinite(centerLat) && centerLat >= -90 && centerLat <= 90 ? centerLat : 39.4699;
+      const lng = Number.isFinite(centerLng) && centerLng >= -180 && centerLng <= 180 ? centerLng : -0.3763;
+
+      const rawRadius = Number(req.body?.radiusMeters);
+      const radius = Number.isFinite(rawRadius)
+        ? Math.min(50000, Math.max(1000, rawRadius))
+        : 15000;
+
+      const allowedLangs = new Set(["en", "es", "fr"]);
+      const languageCode = allowedLangs.has(req.body?.languageCode) ? req.body.languageCode : "en";
+
+      const rawPageSize = Number(req.body?.pageSize);
+      const pageSize = Number.isFinite(rawPageSize) ? Math.min(20, Math.max(1, Math.floor(rawPageSize))) : 20;
+
+      const zoneQueryHint = typeof req.body?.zoneQueryHint === "string" ? req.body.zoneQueryHint.trim().slice(0, 80) : "";
+      const textQuery = zoneQueryHint && !rawQuery.toLowerCase().includes(zoneQueryHint.toLowerCase())
+        ? `${rawQuery} ${zoneQueryHint}`
+        : rawQuery;
+
+      const requestBody: Record<string, any> = {
+        textQuery,
+        languageCode,
+        regionCode: "ES",
+        pageSize,
+        includePureServiceAreaBusinesses: true,
+        locationBias: {
+          circle: {
+            center: { latitude: lat, longitude: lng },
+            radius,
+          },
+        },
+      };
+
+      const minRating = Number(req.body?.minRating);
+      if (Number.isFinite(minRating) && minRating >= 0.5 && minRating <= 5.0) {
+        requestBody.minRating = Math.round(minRating * 2) / 2;
+      }
+
+      if (typeof req.body?.pageToken === "string" && req.body.pageToken.trim()) {
+        requestBody.pageToken = req.body.pageToken.trim();
+      }
+
+      // Cost-optimized FieldMask capped at Enterprise SKU (excludes Enterprise + Atmosphere fields)
+      const fieldMask = [
+        "places.id",
+        "places.displayName",
+        "places.formattedAddress",
+        "places.shortFormattedAddress",
+        "places.location",
+        "places.nationalPhoneNumber",
+        "places.internationalPhoneNumber",
+        "places.websiteUri",
+        "places.googleMapsUri",
+        "places.primaryType",
+        "places.primaryTypeDisplayName",
+        "places.types",
+        "places.businessStatus",
+        "places.rating",
+        "places.userRatingCount",
+        "nextPageToken",
+      ].join(",");
+
+      const gmpResponse = await fetch("https://places.googleapis.com/v1/places:searchText", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Goog-Api-Key": apiKey,
+          "X-Goog-FieldMask": fieldMask,
+          "X-Goog-Maps-Solution-ID": "gmp_mcp_codeassist_v1_aistudio",
+        },
+        body: JSON.stringify(requestBody),
+      });
+
+      const payload: any = await gmpResponse.json().catch(() => ({}));
+
+      if (!gmpResponse.ok) {
+        const gmpStatus = payload?.error?.status || "";
+        const gmpMessage = payload?.error?.message || `Google Places API error (HTTP ${gmpResponse.status})`;
+        const isQuota =
+          gmpResponse.status === 429 ||
+          gmpStatus === "RESOURCE_EXHAUSTED" ||
+          gmpStatus === "OVER_QUERY_LIMIT" ||
+          /quota|rate.?limit|resource_exhausted/i.test(gmpMessage);
+
+        if (isQuota) {
+          return res.status(429).json({
+            error: "Google Maps Platform quota reached.",
+            quotaExceeded: true,
+          });
+        }
+
+        console.error("[api/google-places/search] Upstream error:", gmpResponse.status, gmpStatus, gmpMessage);
+        return res.status(gmpResponse.status >= 400 && gmpResponse.status < 600 ? gmpResponse.status : 502).json({
+          error: gmpMessage,
+        });
+      }
+
+      const rawPlaces = Array.isArray(payload?.places) ? payload.places : [];
+      const places = rawPlaces
+        .filter((p: any) => p && p.businessStatus !== "CLOSED_PERMANENTLY" && p.displayName?.text)
+        .map((p: any) => ({
+          placeId: String(p.id || ""),
+          name: String(p.displayName?.text || "").trim(),
+          formattedAddress: String(p.formattedAddress || "").trim(),
+          shortAddress: String(p.shortFormattedAddress || p.formattedAddress || "").trim(),
+          lat: typeof p.location?.latitude === "number" ? p.location.latitude : null,
+          lng: typeof p.location?.longitude === "number" ? p.location.longitude : null,
+          phone: String(p.internationalPhoneNumber || p.nationalPhoneNumber || "").trim(),
+          website: String(p.websiteUri || "").trim(),
+          googleMapsUri: String(p.googleMapsUri || "").trim(),
+          primaryType: String(p.primaryType || "").trim(),
+          primaryTypeLabel: String(p.primaryTypeDisplayName?.text || "").trim(),
+          types: Array.isArray(p.types) ? p.types : [],
+          businessStatus: String(p.businessStatus || "OPERATIONAL"),
+          liveRating: typeof p.rating === "number" ? p.rating : null,
+          liveRatingCount: typeof p.userRatingCount === "number" ? p.userRatingCount : 0,
+        }));
+
+      return res.json({
+        places,
+        nextPageToken: typeof payload?.nextPageToken === "string" ? payload.nextPageToken : null,
+      });
+    } catch (err: any) {
+      console.error("[api/google-places/search] Unexpected error:", err);
+      return res.status(500).json({ error: err?.message || "Failed to search Google Places." });
     }
   });
 

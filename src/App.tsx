@@ -10,6 +10,7 @@ import { ReferralSurveyModal, REFERRAL_OPTIONS } from './components/ReferralSurv
 const AdminAiEventSearch = React.lazy(() => import('./components/AdminAiEventSearch').then(m => ({ default: m.AdminAiEventSearch })));
 const AdminEventsManager = React.lazy(() => import('./components/AdminEventsManager').then(m => ({ default: m.AdminEventsManager })));
 const AdminAnalytics = React.lazy(() => import('./components/AdminAnalytics').then(m => ({ default: m.AdminAnalytics })));
+const AdminGooglePlacesFinder = React.lazy(() => import('./components/AdminGooglePlacesFinder').then(m => ({ default: m.AdminGooglePlacesFinder })));
 import { 
   Home, 
   Search, 
@@ -961,7 +962,7 @@ const parseAnnouncement = (ann: any) => {
   };
 };
 
-const GOOGLE_MAPS_KEY = process.env.GOOGLE_MAPS_PLATFORM_KEY || '';
+const GOOGLE_MAPS_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || process.env.GOOGLE_MAPS_PLATFORM_KEY || '';
 
 const COUNTRY_DIAL_CODES = [
   { code: '+34', country: 'Spain', flag: '🇪🇸' },
@@ -5708,9 +5709,33 @@ export default function App() {
 
   const showWebPresentation = activeView === 'home' && !isNativeOrStandaloneApp && webSurfaceMode === 'presentation';
 
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
+
+  useEffect(() => {
+    const handleQuotaExceeded = () => setGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', handleQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', handleQuotaExceeded);
+  }, []);
+
   return (
-    <APIProvider apiKey={GOOGLE_MAPS_KEY} version="weekly" libraries={['places', 'marker']}>
+    <APIProvider apiKey={GOOGLE_MAPS_KEY} version="weekly" language="en" region="ES" libraries={['places', 'marker']}>
       <div className="flex flex-col h-screen h-[100dvh] bg-white w-full mx-auto shadow-2xl overflow-hidden relative">
+        {gmpQuotaExceeded && (
+          <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm shrink-0">
+            <span>
+              Google Maps Platform quota reached. If you are the app owner, visit{' '}
+              <a
+                href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline font-semibold text-amber-950 hover:text-amber-800"
+              >
+                maps developer site
+              </a>{' '}
+              for instructions to update your account.
+            </span>
+          </div>
+        )}
         {!showWebPresentation && <OrientationLock />}
       
         <AnimatePresence>
@@ -5800,8 +5825,9 @@ export default function App() {
       {activeView !== 'login' && activeView !== 'complete-profile' && !showWebPresentation && (
         <header
           style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 12px)' }}
-          className="bg-white px-4 md:px-6 pb-2 md:pt-3 md:pb-3 flex justify-between items-center border-b border-slate-100 flex-shrink-0 z-30 relative"
+          className="bg-white px-4 md:px-6 pb-2 md:pt-3 md:pb-3 border-b border-slate-100 flex-shrink-0 z-30 relative"
         >
+          <div className="w-full max-w-6xl mx-auto flex justify-between items-center gap-3">
           <div className="flex items-center shrink-0 lg:flex-1 lg:min-w-0">
             <div 
               onClick={() => navigateTo('home')}
@@ -5811,14 +5837,14 @@ export default function App() {
             </div>
           </div>
 
-          {/* Desktop Navigation Links - Centered */}
-          <nav className="hidden xl:flex items-center justify-center gap-6 xl:gap-8 xl:flex-1">
+          {/* Tablet Landscape & Desktop Navigation Links - Centered */}
+          <nav className="hidden lg:flex items-center justify-center gap-5 xl:gap-8 shrink-0">
             {navItems.filter(item => item.id !== 'profile').map((item) => (
               <button
                 key={item.id}
                 onClick={() => handleNavigate(item.id as View)}
                 className={cn(
-                  "flex flex-col items-center gap-1.5 text-[10px] lg:text-[11px] font-bold uppercase tracking-[0.1em] transition-all hover:text-brand-blue relative py-2",
+                  "flex flex-col items-center gap-1.5 text-[10px] xl:text-[11px] font-bold uppercase tracking-[0.08em] xl:tracking-[0.1em] transition-all hover:text-brand-blue relative py-2 whitespace-nowrap shrink-0 cursor-pointer",
                   activeView === item.id ? "text-brand-blue" : "text-slate-500"
                 )}
               >
@@ -5837,23 +5863,24 @@ export default function App() {
             ))}
           </nav>
           
-          <div className="contents lg:flex lg:items-center lg:justify-end lg:gap-4 lg:flex-1">
-            {/* Header Weather Widget — centered between logo and bell on mobile/tablet, right-aligned on desktop */}
+          <div className="contents lg:flex lg:items-center lg:justify-end lg:gap-3 xl:gap-4 lg:flex-1">
+            {/* Header Weather Widget — centered between logo and bell on mobile/tablet portrait, right-aligned on tablet landscape/desktop */}
             <div className="flex items-center justify-center flex-1 min-w-0 px-2 lg:flex-initial lg:px-0">
               <HeaderWeatherWidget />
             </div>
 
-            {/* Desktop Profile Link */}
-            <div className="hidden lg:flex items-center gap-4 border-r border-slate-100 pr-4 mr-2">
+            {/* Tablet Landscape & Desktop Profile Link */}
+            <div className="hidden lg:flex items-center gap-3 border-r border-slate-100 pr-3 xl:pr-4 xl:mr-1 shrink-0">
                <button 
                  onClick={() => handleNavigate('profile')}
+                 title="My Account"
                  className={cn(
-                   "flex items-center gap-2 group transition-all",
+                   "flex items-center gap-2 group transition-all whitespace-nowrap shrink-0 cursor-pointer",
                    activeView === 'profile' ? "text-brand-blue" : "text-slate-500"
                  )}
                >
                  <div className={cn(
-                   "w-8 h-8 rounded-full flex items-center justify-center transition-all relative p-0.5 border-2",
+                   "w-8 h-8 rounded-full flex items-center justify-center transition-all relative p-0.5 border-2 shrink-0",
                    activeView === 'profile' ? "border-brand-blue bg-brand-blue/5" : "border-slate-100 bg-white group-hover:border-slate-200"
                  )}>
                     <div className="w-full h-full rounded-full overflow-hidden flex items-center justify-center bg-slate-50">
@@ -5872,7 +5899,7 @@ export default function App() {
                       <span className="absolute -top-1 -right-1 flex h-3 w-3 bg-rose-600 rounded-full border-2 border-white shadow-sm" />
                     )}
                  </div>
-                 <span className="text-[11px] font-extrabold uppercase tracking-widest hidden lg:block">My Account</span>
+                 <span className="text-[11px] font-extrabold uppercase tracking-widest hidden xl:block whitespace-nowrap">My Account</span>
                </button>
             </div>
             {/* Notification Bell Button */}
@@ -5974,6 +6001,7 @@ export default function App() {
               </div>
             </div>
           </div>
+          </div>
         </header>
       )}
 
@@ -5982,7 +6010,7 @@ export default function App() {
         ref={mainRef} 
         className={cn(
           "flex-1 overflow-y-auto overflow-x-hidden no-scrollbar relative",
-          (activeView === 'login' || activeView === 'complete-profile' || showWebPresentation) ? "pb-0" : "pb-24 xl:pb-0"
+          (activeView === 'login' || activeView === 'complete-profile' || showWebPresentation) ? "pb-0" : "pb-24 lg:pb-0"
         )}
       >
               <motion.div 
@@ -6281,7 +6309,7 @@ export default function App() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-              className="fixed inset-x-0 top-[calc(env(safe-area-inset-top,0px)+60px)] bottom-[calc(env(safe-area-inset-bottom,0px)+76px)] xl:top-[68px] xl:bottom-6 z-35 flex items-center justify-center px-3 py-3 sm:p-4 bg-slate-900/45 backdrop-blur-xs"
+              className="fixed inset-x-0 top-[calc(env(safe-area-inset-top,0px)+60px)] bottom-[calc(env(safe-area-inset-bottom,0px)+76px)] lg:top-[68px] lg:bottom-6 z-35 flex items-center justify-center px-3 py-3 sm:p-4 bg-slate-900/45 backdrop-blur-xs"
               onClick={() => setShowMessagesModal(false)}
             >
               <motion.div 
@@ -7301,9 +7329,9 @@ export default function App() {
       {activeView !== 'login' && activeView !== 'complete-profile' && !showWebPresentation && (
         <nav
           style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 2px)' }}
-          className="fixed bottom-0 left-0 right-0 w-full bg-white border-t border-slate-100 z-40 shadow-[0_-4px_20px_rgba(0,0,0,0.03)] xl:hidden after:content-[''] after:absolute after:top-full after:left-0 after:right-0 after:h-24 after:bg-white after:pointer-events-none"
+          className="fixed bottom-0 left-0 right-0 w-full bg-white border-t border-slate-100 z-40 shadow-[0_-4px_20px_rgba(0,0,0,0.03)] lg:hidden after:content-[''] after:absolute after:top-full after:left-0 after:right-0 after:h-24 after:bg-white after:pointer-events-none"
         >
-          <div className="flex items-center justify-between px-2 py-2 max-w-xl mx-auto">
+          <div className="flex items-center justify-between px-2 md:px-6 py-2 max-w-2xl mx-auto">
             {navItems.map((item) => (
               <button
                 key={item.id}
@@ -8986,7 +9014,7 @@ function AdminView({
   const [recommendations, setRecommendations] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [dashboardCategory, setDashboardCategory] = useState<'pros' | 'events' | 'testimonies' | 'reported_users' | 'highlights' | 'guides' | 'announcements' | 'analytics'>('pros');
-  const [activeTab, setActiveTab ] = useState<'recommendations' | 'add_pro' | 'edit_pro' | 'add_event' | 'edit_event' | 'all_events' | 'ai_event_search' | 'completed' | 'refused' | 'import_csv'>('recommendations');
+  const [activeTab, setActiveTab ] = useState<'recommendations' | 'add_pro' | 'edit_pro' | 'add_event' | 'edit_event' | 'all_events' | 'ai_event_search' | 'completed' | 'refused' | 'import_csv' | 'google_places'>('recommendations');
   const [activeRecId, setActiveRecId] = useState<string | null>(null);
   const [editingProId, setEditingProId] = useState<string | null>(null);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
@@ -10645,7 +10673,7 @@ function AdminView({
     <div className="w-full min-h-full">
       {onBack && (
         <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-slate-200/60 px-4 sm:px-6 py-2.5 flex items-center">
-          <div className="max-w-4xl mx-auto w-full grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+          <div className="max-w-6xl mx-auto w-full grid grid-cols-[1fr_auto_1fr] items-center gap-2">
             <div className="flex items-center justify-start">
               <button
                 type="button"
@@ -10664,7 +10692,7 @@ function AdminView({
           </div>
         </div>
       )}
-      <div className="max-w-4xl mx-auto px-4 md:px-6 py-6 md:py-10 text-left w-full overflow-x-hidden">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 md:py-10 text-left w-full overflow-x-hidden">
       <div className="flex flex-col mb-8 gap-6">
         <div className="space-y-1">
            <h2 className="text-xl md:text-2xl font-medium font-display text-brand-navy flex items-center gap-2">
@@ -10683,7 +10711,7 @@ function AdminView({
            </h3>
         </div>
 
-        <div className="grid grid-cols-2 xs:grid-cols-4 sm:grid-cols-4 md:grid-cols-8 bg-slate-100/80 p-1.5 rounded-[22px] w-full border border-slate-200/50 gap-1.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 bg-slate-100/80 p-1.5 rounded-[22px] w-full border border-slate-200/50 gap-1.5">
           <button 
             onClick={() => {
               setDashboardCategory('pros');
@@ -10867,6 +10895,20 @@ function AdminView({
               >
                 Import CSV
               </button>
+              <button 
+                onClick={() => {
+                  setActiveTab('google_places');
+                  setActiveRecId(null);
+                  setEditingProId(null);
+                }}
+                className={cn(
+                  "flex-1 lg:flex-none px-3 lg:px-5 py-2 rounded-xl text-[10px] lg:text-xs font-bold uppercase tracking-widest transition-all whitespace-nowrap flex items-center justify-center gap-1.5",
+                  activeTab === 'google_places' ? "bg-white text-brand-blue shadow-sm border border-brand-blue/20 font-extrabold" : "text-slate-400 hover:text-slate-600"
+                )}
+              >
+                <MapPin className="w-3.5 h-3.5 text-brand-blue" />
+                <span>Google Places</span>
+              </button>
             </div>
           </div>
         ) : dashboardCategory === 'events' ? (
@@ -11016,11 +11058,32 @@ function AdminView({
                activeTab === 'edit_pro' ? 'Edit Professional' :
                activeTab === 'refused' ? 'Refused Recommendations' :
                activeTab === 'import_csv' ? (pendingImportPros.length > 0 ? 'Review CSV Import' : 'Import via CSV') :
+               activeTab === 'google_places' ? 'Google Places Finder' :
                'Review Recommendations'}
             </h3>
           </div>
 
           <div className="space-y-4">
+          {activeTab === 'google_places' && (
+            <React.Suspense
+              fallback={
+                <div className="bg-white rounded-3xl border border-slate-100 p-10 flex items-center justify-center gap-2 text-sm text-slate-500">
+                  <Loader2 className="w-5 h-5 animate-spin text-brand-blue" />
+                  <span>Loading Google Places Finder...</span>
+                </div>
+              }
+            >
+              <AdminGooglePlacesFinder
+                existingPros={completedPros}
+                existingCategories={existingCategories}
+                onProsImported={async () => {
+                  await fetchCompletedPros();
+                  if (onRefetchPros) await onRefetchPros();
+                }}
+                onStatusMessage={(nextMsg) => setMsg(nextMsg)}
+              />
+            </React.Suspense>
+          )}
           {activeTab === 'import_csv' && (
             <div className="animate-in fade-in slide-in-from-bottom-4 duration-500 w-full max-w-full overflow-hidden">
               {pendingImportPros.length === 0 ? (
@@ -16209,13 +16272,13 @@ function HomeView({
   }, [expandedLandingProId]);
 
   return (
-    <div className="px-6 pt-7 sm:pt-8 lg:pt-10 pb-12 md:pb-24 xl:pb-6 space-y-12 md:space-y-20 lg:space-y-28 max-w-7xl mx-auto w-full overflow-hidden">
+    <div className="px-4 sm:px-6 lg:px-8 pt-7 sm:pt-8 lg:pt-10 pb-12 md:pb-16 lg:pb-8 space-y-10 md:space-y-12 lg:space-y-14 max-w-6xl mx-auto w-full overflow-hidden">
 
-      {/* Welcome & Search Group */}
-      <div className="space-y-0">
+      {/* Welcome & Search Group — Stacked on mobile/tablet portrait, balanced 2-column split on tablet landscape/desktop */}
+      <div className="space-y-0 md:space-y-6 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-10 lg:items-center">
         {/* Welcome & Illustration Section */}
-        <div className="flex flex-col md:flex-row items-start md:items-end justify-between gap-6 md:gap-16 mb-0">
-          <div className="space-y-1.5 md:space-y-8 flex flex-col items-start text-left max-w-xl pb-4 md:pb-10 pl-1 sm:pl-2 md:pl-0">
+        <div className="lg:col-span-6 flex flex-col md:flex-row lg:flex-col items-start md:items-center lg:items-start justify-between gap-6 md:gap-8 lg:gap-5 mb-0">
+          <div className="space-y-1.5 md:space-y-3.5 flex flex-col items-start text-left max-w-xl pb-4 md:pb-0 pl-1 sm:pl-2 md:pl-0">
             <div className="flex items-center gap-3">
               <h2 className="text-2xl sm:text-3xl font-bold font-display text-brand-navy tracking-tight">
                 {currentUser ? (userProfile?.full_name ? `Hello ${userProfile.full_name.split(' ')[0]}, 👋` : 'Hello, 👋') : 'Hello Guest, 👋'}
@@ -16234,14 +16297,14 @@ function HomeView({
               )}
             </div>
 
-            <div className="space-y-0 md:space-y-6">
-              <h1 className="hidden md:block text-xl md:text-xl lg:text-2xl font-bold text-brand-navy leading-snug">
-                Looking for trusted <br className="hidden md:block" /> local recommendations?
+            <div className="space-y-0 md:space-y-2.5">
+              <h1 className="hidden md:block text-xl lg:text-2xl font-bold text-brand-navy leading-snug">
+                Looking for trusted local recommendations?
               </h1>
-              <p className="hidden md:block text-slate-500 text-base md:text-base lg:text-lg leading-relaxed font-medium">
+              <p className="hidden md:block text-slate-500 text-sm lg:text-base leading-relaxed font-medium max-w-md">
                 From reliable pros to local events and visitor tips, you're in the right place.
               </p>
-              <p className="text-brand-blue font-bold italic text-sm sm:text-base md:text-base lg:text-lg transition-colors hover:text-brand-navy cursor-default -mt-0.5 md:mt-0 inline-flex flex-wrap items-center gap-x-0.5">
+              <p className="text-brand-blue font-bold italic text-sm sm:text-base transition-colors hover:text-brand-navy cursor-default -mt-0.5 md:mt-0 inline-flex flex-wrap items-center gap-x-0.5">
                 <span>Discover</span>
                 <RotatingCylinderWord />
                 <span>better, belong faster.</span>
@@ -16249,7 +16312,7 @@ function HomeView({
             </div>
           </div>
 
-          <div className="w-full md:w-[50%] flex justify-center md:justify-start md:-translate-x-12 mb-0 pointer-events-none select-none touch-none" style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none', pointerEvents: 'none' }}>
+          <div className="w-full md:w-[44%] lg:w-full flex justify-center md:justify-end lg:justify-start mb-0 pointer-events-none select-none touch-none shrink-0" style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none', pointerEvents: 'none' }}>
             <img 
               src="/people.png" 
               alt="Community illustration" 
@@ -16263,7 +16326,7 @@ function HomeView({
               onTouchEnd={(e) => { e.preventDefault(); e.stopPropagation(); }}
               onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
               onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
-              className="w-full max-w-[300px] md:max-w-[480px] h-auto object-contain block align-bottom pointer-events-none select-none touch-none"
+              className="w-full max-w-[300px] md:max-w-[300px] lg:max-w-[330px] xl:max-w-[380px] h-auto object-contain block align-bottom pointer-events-none select-none touch-none"
               style={{ 
                 WebkitTouchCallout: 'none', 
                 WebkitUserSelect: 'none',
@@ -16277,7 +16340,7 @@ function HomeView({
         </div>
 
         {/* Hero Jane Search Assistant Widget */}
-        <div className="relative z-10 -mt-3 md:mt-0 max-w-3xl mx-auto w-full overflow-hidden rounded-3xl bg-gradient-to-br from-white to-[#f8fafc] p-5 md:p-7 border-2 border-blue-200/80 shadow-[0_4px_24px_rgba(37,99,235,0.04)] space-y-6">
+        <div className="lg:col-span-6 relative z-10 -mt-3 md:mt-0 w-full overflow-hidden rounded-3xl bg-gradient-to-br from-white to-[#f8fafc] p-5 md:p-7 border-2 border-blue-200/80 shadow-[0_4px_24px_rgba(37,99,235,0.04)] space-y-5">
           <div className="text-left space-y-1">
             <h3 className="text-base md:text-xl font-bold text-brand-navy tracking-tight flex items-center gap-2">
               <Sparkles className="w-5 h-5 text-brand-blue" />
@@ -16398,14 +16461,14 @@ function HomeView({
       {/* Discover on Unlocked Section */}
 
 
-      <div className="space-y-6 md:space-y-10">
+      <div className="space-y-5 md:space-y-7">
         <div>
           <h3 className="font-semibold text-2xl md:text-3xl font-display text-brand-navy flex items-center gap-2">
             <Sparkles className="w-6 h-6 text-brand-blue" />
             Discover on Unlocked
           </h3>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-8 grid-flow-row-dense">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 grid-flow-row-dense">
           {/* Card 1: Event Highlights (Weekly & Weekend Spotlight) */}
           <LandingEventHighlightsCard
             events={events}
@@ -16747,7 +16810,7 @@ function HomeView({
 
             return (
               <div 
-                className="flex flex-col justify-between p-6 sm:p-7 rounded-3xl bg-gradient-to-b from-white via-teal-50/25 to-emerald-50/15 border border-teal-100/90 hover:border-teal-500/40 shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-pointer group relative overflow-hidden h-full min-h-[480px] md:col-span-2 lg:col-span-1 md:max-w-md lg:max-w-none md:mx-auto lg:mx-0 w-full touch-pan-y overscroll-x-contain"
+                className="flex flex-col justify-between p-6 sm:p-7 rounded-3xl bg-gradient-to-b from-white via-teal-50/25 to-emerald-50/15 border border-teal-100/90 hover:border-teal-500/40 shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-pointer group relative overflow-hidden h-full min-h-[480px] md:min-h-0 lg:min-h-[480px] md:col-span-2 lg:col-span-1 w-full touch-pan-y overscroll-x-contain"
                 id="discover-card-guide"
                 onMouseEnter={() => setIsGuideHovered(true)}
                 onMouseLeave={() => setIsGuideHovered(false)}
@@ -16817,9 +16880,9 @@ function HomeView({
                         transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
                         className="space-y-3.5 flex-1 flex flex-col justify-between will-change-transform transform-gpu"
                       >
-                        <div className="space-y-3.5 text-left flex-1 flex flex-col">
+                        <div className="flex flex-col md:flex-row lg:flex-col md:items-center lg:items-stretch gap-4 md:gap-6 lg:gap-3.5 text-left flex-1">
                           {/* Clear, vibrant image with category overlay */}
-                          <div className="aspect-[16/10] w-full rounded-2xl overflow-hidden bg-slate-100 relative border border-teal-100/80 shadow-md">
+                          <div className="aspect-[16/10] w-full md:w-5/12 lg:w-full shrink-0 rounded-2xl overflow-hidden bg-slate-100 relative border border-teal-100/80 shadow-md">
                             <img 
                               src={featuredArticle.imageUrl || "https://images.unsplash.com/photo-1513542789411-b6a5d4f31634?auto=format&fit=crop&w=600&q=80"} 
                               alt={featuredArticle.title} 
@@ -16913,7 +16976,7 @@ function HomeView({
       </div>
 
       {onReturnToWebsite && (
-        <div className="xl:hidden pt-4 pb-2 flex justify-center">
+        <div className="lg:hidden pt-4 pb-2 flex justify-center">
           <button
             type="button"
             onClick={onReturnToWebsite}
@@ -17406,27 +17469,66 @@ function HighlightCarousel({ onNavigate, allPros, events }: { onNavigate: (view:
   );
 }
 
-function MapCenterController({ center, resetTrigger }: { center: { lat: number; lng: number }; resetTrigger?: number }) {
-  const map = useMap();
-  const lastCenteredRef = useRef<{ lat: number; lng: number } | null>(null);
-  const lastResetRef = useRef<number>(0);
+const VALENCIA_MAP_CENTER = { lat: 39.4699, lng: -0.3763 };
+// ~25 km radius around Valencia (north/south ~0.225°, east/west ~0.291°)
+const VALENCIA_25KM_BOUNDS = {
+  north: 39.4699 + 0.225,
+  south: 39.4699 - 0.225,
+  east: -0.3763 + 0.291,
+  west: -0.3763 - 0.291,
+};
 
+function MapCenterController({
+  center,
+  resetTrigger,
+  isActive = true,
+}: {
+  center: { lat: number; lng: number };
+  resetTrigger?: number;
+  isActive?: boolean;
+}) {
+  const map = useMap();
+  const lastCenteredRef = useRef<{ lat: number; lng: number } | null>(center);
+  const lastResetRef = useRef<number>(resetTrigger ?? 0);
+  const hasAppliedDefaultBoundsRef = useRef<boolean>(false);
+
+  // Frame Valencia + ~25 km radius once the map is visible (before any explicit user focus)
+  useEffect(() => {
+    if (!map || !isActive || hasAppliedDefaultBoundsRef.current) return;
+    if ((resetTrigger ?? 0) > 0) {
+      hasAppliedDefaultBoundsRef.current = true;
+      return;
+    }
+
+    const frameId = requestAnimationFrame(() => {
+      const div = typeof map.getDiv === 'function' ? map.getDiv() : null;
+      if (!div || div.offsetWidth === 0 || div.offsetHeight === 0) return;
+      map.fitBounds(VALENCIA_25KM_BOUNDS, 0);
+      hasAppliedDefaultBoundsRef.current = true;
+    });
+
+    return () => cancelAnimationFrame(frameId);
+  }, [map, isActive, resetTrigger]);
+
+  // Pan & zoom in only when the user selects a pro, deep-links, or triggers geolocation
   useEffect(() => {
     if (!map) return;
-    const hasCoordsChanged = !lastCenteredRef.current || 
-      Math.abs(lastCenteredRef.current.lat - center.lat) > 0.0001 || 
+    const hasCoordsChanged =
+      !lastCenteredRef.current ||
+      Math.abs(lastCenteredRef.current.lat - center.lat) > 0.0001 ||
       Math.abs(lastCenteredRef.current.lng - center.lng) > 0.0001;
-    
+
     const hasTriggered = resetTrigger !== undefined && resetTrigger !== lastResetRef.current;
 
     if (hasCoordsChanged || hasTriggered) {
+      hasAppliedDefaultBoundsRef.current = true;
       lastCenteredRef.current = center;
       if (resetTrigger !== undefined) {
         lastResetRef.current = resetTrigger;
       }
       map.panTo(center);
       if (typeof map.getZoom === 'function') {
-        const currentZoom = map.getZoom() || 13;
+        const currentZoom = map.getZoom() || 10;
         if (currentZoom < 14) {
           map.setZoom(14);
         }
@@ -17443,7 +17545,8 @@ function ProMap({
   center,
   resetTrigger,
   userLocation,
-  isSignedIn = false
+  isSignedIn = false,
+  isActive = true,
 }: {
   pros: Professional[];
   onSelectPro: (pro: Professional) => void;
@@ -17451,6 +17554,7 @@ function ProMap({
   resetTrigger?: number;
   userLocation?: { lat: number; lng: number } | null;
   isSignedIn?: boolean;
+  isActive?: boolean;
 }) {
   const hasValidKey = Boolean(GOOGLE_MAPS_KEY) && GOOGLE_MAPS_KEY.length > 10;
 
@@ -17484,7 +17588,7 @@ function ProMap({
       <APIProvider apiKey={GOOGLE_MAPS_KEY} libraries={['places', 'marker']}>
         <Map
           defaultCenter={center}
-          defaultZoom={13}
+          defaultZoom={10}
           mapId="e8677c77d4677732"
           className="w-full h-full"
           gestureHandling={'greedy'}
@@ -17492,7 +17596,7 @@ function ProMap({
           scrollwheel={true}
           internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
         >
-          <MapCenterController center={center} resetTrigger={resetTrigger} />
+          <MapCenterController center={center} resetTrigger={resetTrigger} isActive={isActive} />
           {pros.map((pro, index) => {
             if (!pro.coordinates) return null;
             const isRecommended = pro.is_recommended !== false;
@@ -17921,7 +18025,7 @@ function DirectoryProCardItem({
       initial={{ opacity: 0, y: 15 }}
       animate={{ opacity: 1, y: 0 }}
       className={cn(
-        "group relative rounded-[28px] sm:rounded-[32px] border-2 transition-colors duration-300 shadow-sm overflow-hidden scroll-mt-28 cursor-pointer w-full max-w-full p-4 sm:p-6 flex flex-col sm:flex-row gap-4 sm:gap-6 bg-white",
+        "group relative rounded-[28px] sm:rounded-[32px] border-2 transition-colors duration-300 shadow-sm overflow-hidden scroll-mt-28 cursor-pointer w-full max-w-full p-4 sm:p-5 lg:p-6 flex flex-col gap-4 bg-white",
         pro.is_recommended !== false
           ? isExpanded
             ? "col-span-1 md:col-span-2 border-emerald-500 ring-4 ring-emerald-500/20 shadow-2xl"
@@ -17934,108 +18038,112 @@ function DirectoryProCardItem({
         onToggleExpand();
       }}
     >
-      {/* Top right actions: Favorite Heart, Share Button & Number Badge */}
-      <div className="absolute top-4 right-4 sm:top-6 sm:right-6 flex items-center gap-1.5 z-10">
-        <button
-          type="button"
-          onClick={async (e) => {
-            e.stopPropagation();
-            const shareUrl = `${window.location.origin}${window.location.pathname}?proId=${pro.id}`;
-            const shareData = {
-              title: pro.name,
-              url: shareUrl
-            };
-            
-            if (navigator.share && navigator.canShare && navigator.canShare(shareData)) {
-              try {
-                await navigator.share(shareData);
-              } catch (err) {
-                console.warn('Share sheets failed or cancelled:', err);
-              }
-            } else {
-              try {
-                await navigator.clipboard.writeText(shareUrl);
-                setShared(true);
-                setTimeout(() => setShared(false), 2000);
-              } catch (err) {
-                console.error('Failed to copy share link:', err);
-              }
-            }
-          }}
-          className={cn(
-            "w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center transition-all shrink-0 cursor-pointer shadow-sm active:scale-90",
-            shared
-              ? "bg-emerald-500 text-white ring-1 ring-emerald-500 scale-105"
-              : "bg-white/90 text-slate-400 hover:text-brand-blue hover:bg-blue-50 ring-1 ring-slate-200/80"
-          )}
-          title={shared ? "Link copied!" : "Share pro profile"}
-        >
-          {shared ? (
-            <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-          ) : (
-            <ShareIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-          )}
-        </button>
-        {onToggleFavoritePro && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleFavoritePro(pro.id);
-            }}
-            className={cn(
-              "w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center transition-all shrink-0 cursor-pointer shadow-sm active:scale-90",
-              favoriteProIds.includes(String(pro.id))
-                ? "bg-rose-50 text-rose-500 hover:bg-rose-100 ring-1 ring-rose-200"
-                : "bg-white/90 text-slate-400 hover:text-rose-500 hover:bg-rose-50 ring-1 ring-slate-200/80"
-            )}
-            title={favoriteProIds.includes(String(pro.id)) ? "Remove from favorite pros" : "Save pro to favorites"}
-          >
-            <Heart className={cn("w-3.5 h-3.5 sm:w-4 sm:h-4", favoriteProIds.includes(String(pro.id)) && "fill-rose-500")} />
-          </button>
-        )}
-        <div className={cn(
-          "w-7 h-7 sm:w-8 sm:h-8 text-white rounded-full flex items-center justify-center text-[9px] sm:text-[10px] font-black shadow-lg transition-transform group-hover:scale-110 shrink-0",
-          pro.is_recommended !== false 
-            ? "bg-brand-blue shadow-brand-blue/20"
-            : "bg-slate-400 shadow-slate-400/20"
-        )}>
-          {index + 1}
-        </div>
-      </div>
-
-      {/* AI Match Score Badge (Fixed Position) */}
-      {aiResult && pro.is_recommended !== false && (
-        <div className="absolute top-4 sm:top-6 right-12 sm:right-16 px-2.5 py-1 bg-blue-50 text-brand-blue rounded-full flex items-center gap-1 text-[10px] font-bold border border-blue-100/50 z-10 shrink-0">
-          <Sparkles className="w-3 h-3 text-brand-blue fill-blue-200" />
-          <span>{aiResult.score}% Jane match</span>
-        </div>
-      )}
-
-      {/* Unified Card Layout */}
+      {/* Decorative Corner Glow */}
       <div className={cn(
         "absolute top-0 right-0 w-32 h-32 rounded-full -mr-16 -mt-16 transition-colors duration-500 pointer-events-none",
         pro.is_recommended !== false ? "bg-emerald-100/30 group-hover:bg-emerald-200/30" : "bg-slate-50/50 group-hover:bg-brand-blue/5"
       )} />
-      
-      <div className="relative w-20 h-20 sm:w-32 sm:h-32 lg:w-32 lg:h-32 rounded-2xl bg-slate-50 overflow-hidden flex-shrink-0 border border-slate-100 shadow-sm group-hover:scale-105 transition-transform duration-700 flex items-center justify-center">
-        {pro.image ? (
-          <img src={pro.image} alt={pro.name} className="w-full h-full object-cover" />
-        ) : (
-          <User className="w-1/2 h-1/2 text-slate-200" />
-        )}
+
+      {/* Top Row: Avatar on Left, Actions & Optional Match Score on Right */}
+      <div className="relative z-10 flex items-start justify-between gap-3">
+        <div className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-slate-50 overflow-hidden flex-shrink-0 border border-slate-100 shadow-sm group-hover:scale-105 transition-transform duration-700 flex items-center justify-center">
+          {pro.image ? (
+            <img src={pro.image} alt={pro.name} className="w-full h-full object-cover" />
+          ) : (
+            <User className="w-1/2 h-1/2 text-slate-200" />
+          )}
+        </div>
+
+        <div className="flex flex-col items-end gap-2 shrink-0">
+          {/* Top right actions: Share Button, Favorite Heart & Number Badge */}
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={async (e) => {
+                e.stopPropagation();
+                const shareUrl = `${window.location.origin}${window.location.pathname}?proId=${pro.id}`;
+                const shareData = {
+                  title: pro.name,
+                  url: shareUrl
+                };
+                
+                if (navigator.share && navigator.canShare && navigator.canShare(shareData)) {
+                  try {
+                    await navigator.share(shareData);
+                  } catch (err) {
+                    console.warn('Share sheets failed or cancelled:', err);
+                  }
+                } else {
+                  try {
+                    await navigator.clipboard.writeText(shareUrl);
+                    setShared(true);
+                    setTimeout(() => setShared(false), 2000);
+                  } catch (err) {
+                    console.error('Failed to copy share link:', err);
+                  }
+                }
+              }}
+              className={cn(
+                "w-8 h-8 rounded-full flex items-center justify-center transition-all shrink-0 cursor-pointer shadow-sm active:scale-90",
+                shared
+                  ? "bg-emerald-500 text-white ring-1 ring-emerald-500 scale-105"
+                  : "bg-white/90 text-slate-400 hover:text-brand-blue hover:bg-blue-50 ring-1 ring-slate-200/80"
+              )}
+              title={shared ? "Link copied!" : "Share pro profile"}
+            >
+              {shared ? (
+                <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              ) : (
+                <ShareIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              )}
+            </button>
+            {onToggleFavoritePro && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleFavoritePro(pro.id);
+                }}
+                className={cn(
+                  "w-8 h-8 rounded-full flex items-center justify-center transition-all shrink-0 cursor-pointer shadow-sm active:scale-90",
+                  favoriteProIds.includes(String(pro.id))
+                    ? "bg-rose-50 text-rose-500 hover:bg-rose-100 ring-1 ring-rose-200"
+                    : "bg-white/90 text-slate-400 hover:text-rose-500 hover:bg-rose-50 ring-1 ring-slate-200/80"
+                )}
+                title={favoriteProIds.includes(String(pro.id)) ? "Remove from favorite pros" : "Save pro to favorites"}
+              >
+                <Heart className={cn("w-3.5 h-3.5 sm:w-4 sm:h-4", favoriteProIds.includes(String(pro.id)) && "fill-rose-500")} />
+              </button>
+            )}
+            <div className={cn(
+              "w-8 h-8 text-white rounded-full flex items-center justify-center text-[10px] font-black shadow-lg transition-transform group-hover:scale-110 shrink-0",
+              pro.is_recommended !== false 
+                ? "bg-brand-blue shadow-brand-blue/20"
+                : "bg-slate-400 shadow-slate-400/20"
+            )}>
+              {index + 1}
+            </div>
+          </div>
+
+          {/* AI Match Score Badge (No overlap with actions) */}
+          {aiResult && pro.is_recommended !== false && (
+            <div className="px-2.5 py-1 bg-blue-50 text-brand-blue rounded-full flex items-center gap-1 text-[10px] font-bold border border-blue-100/50 shrink-0 whitespace-nowrap">
+              <Sparkles className="w-3 h-3 text-brand-blue fill-blue-200" />
+              <span>{aiResult.score}% Jane match</span>
+            </div>
+          )}
+        </div>
       </div>
 
-      <div className="relative flex-1 flex flex-col justify-between min-w-0 py-0.5 space-y-3 sm:space-y-4">
+      {/* Main Card Content (Full card width, zero overlap) */}
+      <div className="relative z-10 flex-1 flex flex-col justify-between min-w-0 space-y-3 sm:space-y-4">
         <div className="space-y-2">
-          <div className="space-y-0.5">
-            <div className="flex items-start justify-between gap-2 min-w-0">
-              <h4 className="font-bold text-slate-900 text-lg sm:text-xl group-hover:text-brand-blue transition-colors tracking-tight leading-snug break-words max-w-full pr-28 sm:pr-44">
-                {pro.name}
-              </h4>
-            </div>
+          <div className="space-y-1">
+            <h4 className="font-bold text-slate-900 text-lg sm:text-xl group-hover:text-brand-blue transition-colors tracking-tight leading-snug break-words">
+              {pro.name}
+            </h4>
             {pro.company_name && (
-              <p className="text-xs font-semibold text-slate-600 -mt-0.5 mb-1.5 break-words">{pro.company_name}</p>
+              <p className="text-xs font-semibold text-slate-600 break-words">{pro.company_name}</p>
             )}
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[11px] font-medium text-brand-blue uppercase tracking-widest">{normalizeCategoryName(pro.category)}</span>
@@ -19432,6 +19540,7 @@ function computeProSearchScore(pro: any, searchStr: string): number {
             lng: position.coords.longitude
           };
           setUserLocation(loc);
+          setMapCenter(loc);
           setHasRealLocation(true);
           setShowLocationBanner(false);
           setMapCenterTrigger((prev) => prev + 1);
@@ -19610,13 +19719,13 @@ function computeProSearchScore(pro: any, searchStr: string): number {
     : [];
 
   return (
-    <div className="px-4 md:px-12 pt-7 sm:pt-8 lg:pt-10 pb-32 space-y-16 max-w-7xl mx-auto">
-      {/* Search & Filters */}
-      <div className="space-y-10">
-        <div className="max-w-2xl mx-auto space-y-6">
+    <div className="px-4 sm:px-6 lg:px-8 pt-7 sm:pt-8 lg:pt-10 pb-24 space-y-8 lg:space-y-10 max-w-6xl mx-auto w-full">
+      {/* Stacked on mobile/tablet portrait, balanced 2-column split on tablet landscape & desktop */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+        <div className="lg:col-span-6 xl:col-span-5 w-full space-y-6">
           
           {/* Ask Jane Search Interface */}
-          <div className="space-y-6 animate-in fade-in duration-300">
+          <div className="space-y-5 animate-in fade-in duration-300">
             <div className="text-left space-y-1">
               <h2 className="text-2xl sm:text-3xl font-bold font-display text-slate-800 tracking-tight">
                 <span className="text-brand-blue font-bold">What</span> are you looking for?
@@ -19801,7 +19910,7 @@ function computeProSearchScore(pro: any, searchStr: string): number {
             <div className="space-y-4 pt-4 border-t border-slate-100">
               <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">Refine your search</p>
               
-              <div className="grid grid-cols-2 gap-4 md:gap-x-6 md:gap-y-4">
+              <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-2 gap-3.5 md:gap-4">
                 {/* Category Dropdown */}
                 <div className="space-y-2">
                   <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
@@ -19919,7 +20028,7 @@ function computeProSearchScore(pro: any, searchStr: string): number {
                   <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
                     <Star className="w-3.5 h-3.5 text-brand-yellow" /> Rating
                   </label>
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 py-3.5 bg-white rounded-2xl border border-slate-200/70 shadow-sm min-h-[60px] hover:border-slate-300 transition-all">
+                  <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-1.5 px-3.5 py-3 bg-white rounded-2xl border border-slate-200/70 shadow-sm min-h-[70px] hover:border-slate-300 transition-all">
                     <div className="flex items-center gap-0.5">
                       {[1, 2, 3, 4, 5].map((s) => (
                         <button
@@ -19931,7 +20040,7 @@ function computeProSearchScore(pro: any, searchStr: string): number {
                         </button>
                       ))}
                     </div>
-                    <span className="text-[10px] font-bold text-slate-400 whitespace-nowrap self-start sm:self-center">
+                    <span className="text-[10px] font-bold text-slate-400 whitespace-nowrap self-start xl:self-center">
                       {minRating > 0 ? `${minRating}.0+` : 'Any rating'}
                     </span>
                   </div>
@@ -19940,25 +20049,27 @@ function computeProSearchScore(pro: any, searchStr: string): number {
 
               {/* Geolocation Explanation Banner */}
               {!hasRealLocation && showLocationBanner && (
-                <div className="mt-4 p-4.5 pr-10 md:pr-14 rounded-[24px] border border-blue-100 bg-blue-50/50 flex flex-col md:flex-row items-center md:items-start gap-4 hover:border-blue-200/50 transition-all relative overflow-hidden shadow-xs animate-in fade-in duration-300">
-                  {/* Left Icon container */}
-                  <div className="w-11 h-11 bg-white border border-blue-100/50 text-blue-600 rounded-full flex items-center justify-center shrink-0 shadow-xs">
-                    <Navigation className="w-5 h-5 fill-blue-600" />
-                  </div>
-                  {/* Main content block */}
-                  <div className="flex-1 text-center md:text-left min-w-0 pr-0 md:pr-2 space-y-1">
-                    <h4 className="text-xs md:text-sm font-bold text-slate-800 leading-snug">
-                      Use location to find professionals near you.
-                    </h4>
-                    <p className="text-[10px] md:text-xs text-slate-500 leading-relaxed max-w-lg">
-                      We'll use your location only to show relevant results nearby.
-                    </p>
+                <div className="mt-4 p-4.5 pr-10 rounded-[24px] border border-blue-100 bg-blue-50/50 flex flex-col sm:flex-row lg:flex-col items-center sm:items-center lg:items-start gap-3.5 hover:border-blue-200/50 transition-all relative overflow-hidden shadow-xs animate-in fade-in duration-300">
+                  <div className="flex flex-col sm:flex-row items-center sm:items-start gap-3.5 flex-1 min-w-0 w-full">
+                    {/* Left Icon container */}
+                    <div className="w-10 h-10 bg-white border border-blue-100/50 text-blue-600 rounded-full flex items-center justify-center shrink-0 shadow-xs">
+                      <Navigation className="w-4 h-4 fill-blue-600" />
+                    </div>
+                    {/* Main content block */}
+                    <div className="flex-1 text-center sm:text-left min-w-0 space-y-1">
+                      <h4 className="text-xs md:text-sm font-bold text-slate-800 leading-snug">
+                        Use location to find professionals near you.
+                      </h4>
+                      <p className="text-[10px] md:text-xs text-slate-500 leading-relaxed max-w-lg">
+                        We'll use your location only to show relevant results nearby.
+                      </p>
+                    </div>
                   </div>
                   {/* Blue Action Button */}
-                  <div className="shrink-0 flex items-center w-full md:w-auto justify-center">
+                  <div className="shrink-0 flex items-center w-full sm:w-auto lg:w-full justify-center">
                     <button
                       onClick={() => requestGeolocation()}
-                      className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-full text-[10px] md:text-xs font-bold tracking-wide transition-all flex items-center gap-2 shadow-xs hover:shadow-md hover:brightness-105 active:scale-95 cursor-pointer w-full md:w-auto justify-center"
+                      className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-full text-[11px] md:text-xs font-bold tracking-wide transition-all flex items-center gap-2 shadow-xs hover:shadow-md hover:brightness-105 active:scale-95 cursor-pointer w-full sm:w-auto lg:w-full justify-center whitespace-nowrap"
                     >
                       <Navigation className="w-3.5 h-3.5 fill-white" />
                       Use my location
@@ -19983,37 +20094,39 @@ function computeProSearchScore(pro: any, searchStr: string): number {
             </div>
           </div>
         </div>
+
+        {/* Live Map View beside Search & Filters on tablet landscape & desktop */}
+        <div className="lg:col-span-6 xl:col-span-7 lg:sticky lg:top-6 space-y-2.5">
+          <div className="flex justify-end px-1">
+            <button
+              type="button"
+              onClick={() => requestGeolocation()}
+              className="flex items-center gap-1.5 text-xs font-bold text-brand-blue hover:text-blue-700 bg-blue-50/80 hover:bg-blue-100/90 active:scale-95 px-3.5 py-2 rounded-full border border-blue-100/60 shadow-sm transition-all cursor-pointer group"
+            >
+              <Navigation className="w-3.5 h-3.5 group-hover:rotate-45 transition-transform text-brand-blue" />
+              <span>Use my location</span>
+            </button>
+          </div>
+          <motion.div 
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="w-full h-[300px] md:h-[380px] lg:h-[480px] xl:h-[500px] rounded-3xl overflow-hidden border border-slate-200/80 shadow-lg relative bg-slate-50"
+          >
+             <ProMap 
+               pros={filteredPros} 
+               onSelectPro={(pro) => scrollToPro(pro)} 
+               center={mapCenter || VALENCIA_MAP_CENTER} 
+               resetTrigger={mapCenterTrigger}
+               userLocation={hasRealLocation ? userLocation : null}
+               isSignedIn={Boolean(currentUser)}
+               isActive={isActive}
+             />
+          </motion.div>
+        </div>
       </div>
 
-      <div className="pt-8" id="results-section">
-        <div className="space-y-8">
-          {/* Map View always on top */}
-          <div className="space-y-3">
-            <div className="flex justify-end px-2">
-              <button
-                type="button"
-                onClick={() => requestGeolocation()}
-                className="flex items-center gap-1.5 text-xs font-bold text-brand-blue hover:text-blue-700 bg-blue-50/80 hover:bg-blue-100/90 active:scale-95 px-3.5 py-2 rounded-full border border-blue-100/60 shadow-sm transition-all cursor-pointer group"
-              >
-                <Navigation className="w-3.5 h-3.5 group-hover:rotate-45 transition-transform text-brand-blue" />
-                <span>Use my location</span>
-              </button>
-            </div>
-            <motion.div 
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="w-full h-[300px] md:h-[400px] rounded-[40px] overflow-hidden border border-slate-100 shadow-2xl relative bg-slate-50"
-            >
-               <ProMap 
-                 pros={filteredPros} 
-                 onSelectPro={(pro) => scrollToPro(pro)} 
-                 center={mapCenter || userLocation || { lat: 39.4699, lng: -0.3763 }} 
-                 resetTrigger={mapCenterTrigger}
-                 userLocation={hasRealLocation ? userLocation : null}
-                 isSignedIn={Boolean(currentUser)}
-               />
-            </motion.div>
-          </div>
+      <div className="pt-2" id="results-section">
+        <div className="space-y-6">
 
           {/* Active Search message banner (Placed AFTER map - Clean & Seamless Light Theme) */}
           {(aiQuery || (typeof deferredSearch === 'string' && deferredSearch.trim() !== '')) && !aiLoading && (
@@ -21378,85 +21491,59 @@ function EventsView({
   }, [events]);
 
   return (
-    <div className="px-4 sm:px-6 lg:px-8 pt-7 sm:pt-8 lg:pt-10 pb-4 sm:pb-6 lg:pb-8 space-y-6 max-w-7xl mx-auto w-full">
+    <div className="px-4 sm:px-6 lg:px-8 pt-7 sm:pt-8 lg:pt-10 pb-4 sm:pb-6 lg:pb-8 space-y-6 max-w-6xl mx-auto w-full">
       {/* Header Section */}
-      <div>
-        <h2 className="text-2xl sm:text-3xl font-bold font-display text-slate-800 tracking-tight">
-          <span className="text-orange-500 font-bold">What's Up</span> in Your City
-        </h2>
-        <p className="text-slate-500 text-sm sm:text-base max-w-2xl mt-1">
-          Discover verified meetups, concerts, culinary tastings, workshops, and cultural highlights across Valencia.
-        </p>
-      </div>
-
-      {/* Keyword Event Search Bar Card - Elegant Light Theme */}
-      <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-100 shadow-sm space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center shrink-0">
-              <Search className="w-4 h-4 text-orange-500" />
-            </div>
-            <div>
-              <h3 className="text-sm sm:text-base font-bold text-slate-800">
-                Search Events in Valencia
-              </h3>
-            </div>
-          </div>
-
-          {hasActiveFilters && (
-            <button
-              type="button"
-              onClick={handleResetFilters}
-              className="self-start sm:self-auto px-3 py-1.5 bg-orange-50 hover:bg-orange-100 text-orange-600 hover:text-orange-700 rounded-lg text-xs font-bold transition-all border border-orange-100 flex items-center gap-1.5 cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Reset All Filters</span>
-            </button>
-          )}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <h2 className="text-2xl sm:text-3xl font-bold font-display text-slate-800 tracking-tight">
+            <span className="text-orange-500 font-bold">What's Up</span> in Your City
+          </h2>
+          <p className="text-slate-500 text-sm sm:text-base max-w-2xl mt-1">
+            Discover verified meetups, concerts, culinary tastings, workshops, and cultural highlights across Valencia.
+          </p>
         </div>
 
-        {/* Input Bar */}
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search events by name, location, keyword, or description..."
-            className="w-full h-11 pl-10 pr-9 bg-slate-50 border border-slate-200/80 rounded-xl text-xs sm:text-sm font-normal text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-orange-300/40 focus:border-orange-400 transition-all shadow-xs"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
+        {hasActiveFilters && (
+          <button
+            type="button"
+            onClick={handleResetFilters}
+            className="self-start sm:self-auto px-3 py-1.5 bg-orange-50 hover:bg-orange-100 text-orange-600 hover:text-orange-700 rounded-lg text-xs font-bold transition-all border border-orange-100 flex items-center gap-1.5 cursor-pointer shrink-0"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Reset All Filters</span>
+          </button>
+        )}
       </div>
 
-      {/* Unified Filters Section: Categories & Dates */}
-      <div id="events-results-section" className="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-sm space-y-4">
-        {/* Date Filter Row */}
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-black uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-              <Calendar className="w-3.5 h-3.5 text-orange-500" />
-              <span>Filter by date</span>
-            </span>
-            {dateFilter !== 'all' && (
+      {/* Unified Search, Date & Category Filter Card */}
+      <div className="bg-white p-4 sm:p-5 lg:p-6 rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-sm space-y-4">
+        {/* Top Row: Search Input + Date Filters inline on desktop */}
+        <div className="flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-4">
+          {/* Input Bar */}
+          <div className="relative flex-1 lg:max-w-md">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search events by name, location, or keyword..."
+              className="w-full h-11 pl-10 pr-9 bg-slate-50 border border-slate-200/80 rounded-xl text-xs sm:text-sm font-normal text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-orange-300/40 focus:border-orange-400 transition-all shadow-xs"
+            />
+            {searchQuery && (
               <button
                 type="button"
-                onClick={() => setDateFilter('all')}
-                className="text-xs font-bold text-orange-600 hover:text-orange-700 hover:underline cursor-pointer"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
               >
-                Reset date
+                <X className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar -mx-1 px-1">
+
+          <div className="hidden lg:block h-7 w-px bg-slate-200/80 shrink-0" />
+
+          {/* Date Filter Controls */}
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 md:pb-0 md:flex-wrap md:overflow-visible no-scrollbar -mx-1 px-1 md:mx-0 md:px-0">
             {[
               { id: 'all', label: '📅 Any Day' },
               { id: 'today', label: '⚡ Today' },
@@ -21499,7 +21586,7 @@ function EventsView({
             )}
           </div>
 
-          <div className="flex items-center gap-2 overflow-x-auto pb-2 no-scrollbar -mx-1 px-1">
+          <div className="flex items-center gap-2 overflow-x-auto pb-2 md:pb-0 md:flex-wrap md:overflow-visible no-scrollbar -mx-1 px-1 md:mx-0 md:px-0">
             <button
               type="button"
               onClick={() => setSelectedCategory('all')}
@@ -21561,7 +21648,7 @@ function EventsView({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 max-w-7xl mx-auto w-full">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 w-full">
           {filteredEvents.map(event => {
             const isExpanded = String(selectedEventId) === String(event.id);
             const badges = getCategoryBadges(event.category);
@@ -21578,7 +21665,7 @@ function EventsView({
                 className={cn(
                   "group relative bg-white rounded-[28px] sm:rounded-[32px] border-2 transition-all shadow-sm overflow-hidden scroll-mt-28 cursor-pointer",
                   isExpanded
-                    ? "col-span-1 md:col-span-2 lg:col-span-3 border-orange-300 shadow-xl p-5 sm:p-8 md:p-10 ring-2 ring-orange-400/15"
+                    ? "col-span-1 md:col-span-2 lg:col-span-3 max-w-4xl mx-auto w-full border-orange-300 shadow-xl p-5 sm:p-8 md:p-10 ring-2 ring-orange-400/15"
                     : "border-slate-100 hover:border-orange-200/90 hover:shadow-md p-4 sm:p-6 flex flex-col justify-between"
                 )}
                 onClick={() => {
@@ -21993,7 +22080,7 @@ function GuideCardItem({
       onClick={onToggleExpand}
       className={`bg-white rounded-3xl border transition-all duration-300 scroll-mt-28 cursor-pointer overflow-hidden ${
         isExpanded
-          ? "border-emerald-300/50 shadow-2xl p-6 sm:p-10 md:p-12 ring-4 ring-emerald-500/10"
+          ? "md:col-span-2 max-w-4xl mx-auto w-full border-emerald-300/50 shadow-2xl p-6 sm:p-10 md:p-12 ring-4 ring-emerald-500/10"
           : "border-slate-100 hover:border-emerald-500/30 shadow-sm hover:shadow-md p-4 sm:p-5"
       }`}
     >
@@ -22001,7 +22088,7 @@ function GuideCardItem({
         /* Collapsed State: Row item */
         <div className="flex items-center gap-4 group">
           {article.imageUrl && (
-            <div className="w-20 h-20 sm:w-24 sm:h-24 md:w-32 md:h-32 rounded-2xl overflow-hidden shrink-0 relative shadow-inner">
+            <div className="w-20 h-20 sm:w-24 sm:h-24 lg:w-28 lg:h-28 rounded-2xl overflow-hidden shrink-0 relative shadow-inner">
               <img 
                 src={article.imageUrl} 
                 alt={article.title} 
@@ -22399,7 +22486,7 @@ function GuidesView({
     <div className="pb-32">
       {isNavigatedMode && selectedCategory ? (
         /* Category Sub-page Layout */
-        <div className="px-6 pt-7 sm:pt-8 lg:pt-10">
+        <div className="max-w-6xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-7 sm:pt-8 lg:pt-10">
           <button 
             onClick={() => {
               setIsNavigatedMode(false);
@@ -22430,7 +22517,7 @@ function GuidesView({
                  <div className="pt-4">
                    <h3 className="font-bold text-slate-800 mb-4">{cat?.title} Articles</h3>
                    {filteredArticles.length > 0 ? (
-                     <div className="space-y-4">
+                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
                        {filteredArticles.map((article: any) => (
                          <GuideCardItem
                            key={article.id}
@@ -22484,50 +22571,52 @@ function GuidesView({
         </div>
       ) : (
         /* Main Guides Dashboard Layout */
-        <div className="px-4 sm:px-6 lg:px-8 pt-7 sm:pt-8 lg:pt-10 pb-4 sm:pb-6 lg:pb-8 space-y-6 max-w-7xl mx-auto w-full">
-          {/* Header Section */}
-          <div>
-            <h2 className="text-2xl sm:text-3xl font-bold font-display text-slate-800 tracking-tight">
-              Ready to <span className="text-emerald-600 font-bold">settle into</span> your City?
-            </h2>
-            <p className="text-slate-500 text-sm sm:text-base max-w-2xl mt-1">
-              Find practical guides, local tips and expert advice to help you feel at home faster.
-            </p>
-          </div>
-
-          {/* Modern Search */}
-          <div className="flex items-center gap-2.5 max-w-xl lg:mx-0 mx-auto">
-            <div className="relative flex-1">
-              <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none">
-                <Search className="h-5 w-5 text-slate-400" />
-              </div>
-              <input
-                type="text"
-                placeholder="Search guides"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-12 pr-4 py-3.5 bg-slate-50 border border-slate-200/90 rounded-2xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all font-normal text-sm"
-              />
+        <div className="px-4 sm:px-6 lg:px-8 pt-7 sm:pt-8 lg:pt-10 pb-4 sm:pb-6 lg:pb-8 space-y-7 max-w-6xl mx-auto w-full">
+          {/* Header & Search Row */}
+          <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-5">
+            <div>
+              <h2 className="text-2xl sm:text-3xl font-bold font-display text-slate-800 tracking-tight">
+                Ready to <span className="text-emerald-600 font-bold">settle into</span> your City?
+              </h2>
+              <p className="text-slate-500 text-sm sm:text-base max-w-xl mt-1">
+                Find practical guides, local tips and expert advice to help you feel at home faster.
+              </p>
             </div>
-            <button
-              onClick={() => {
-                document.getElementById('all-guides-section')?.scrollIntoView({ behavior: 'smooth' });
-              }}
-              className="bg-emerald-600 text-white font-semibold text-sm px-5 py-3.5 rounded-2xl flex items-center gap-2 hover:bg-emerald-700 active:scale-95 transition-all duration-200 shadow-md shadow-emerald-600/20 whitespace-nowrap cursor-pointer"
-            >
-              <Search className="h-4 w-4 stroke-[2.5]" />
-              <span>Search</span>
-            </button>
+
+            {/* Modern Search */}
+            <div className="flex items-center gap-2.5 w-full lg:max-w-md shrink-0">
+              <div className="relative flex-1">
+                <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none">
+                  <Search className="h-5 w-5 text-slate-400" />
+                </div>
+                <input
+                  type="text"
+                  placeholder="Search guides"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full pl-12 pr-4 py-3.5 bg-slate-50 border border-slate-200/90 rounded-2xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all font-normal text-sm"
+                />
+              </div>
+              <button
+                onClick={() => {
+                  document.getElementById('all-guides-section')?.scrollIntoView({ behavior: 'smooth' });
+                }}
+                className="bg-emerald-600 text-white font-semibold text-sm px-5 py-3.5 rounded-2xl flex items-center gap-2 hover:bg-emerald-700 active:scale-95 transition-all duration-200 shadow-md shadow-emerald-600/20 whitespace-nowrap cursor-pointer"
+              >
+                <Search className="h-4 w-4 stroke-[2.5]" />
+                <span>Search</span>
+              </button>
+            </div>
           </div>
 
           {/* "Start Here" Cards */}
-          <div className="px-6 pt-4 pb-2">
+          <div className="pt-2 pb-1">
             <div className="flex items-center gap-2 mb-1">
                <Star className="w-5 h-5 text-amber-500 fill-amber-500" />
                <h3 className="font-bold text-slate-900">Start here</h3>
             </div>
             <p className="text-sm text-slate-500 mb-4">The essentials every newcomer needs</p>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               {[
                 { id: 'housing', title: 'Finding a home', desc: 'Everything you need to know about housing in Valencia.', icon: 'HomeIcon', color: 'text-emerald-500', bg: 'bg-emerald-50' },
                 { id: 'paperwork', title: 'Getting your paperwork sorted', desc: 'Visas, registrations and official processes explained.', icon: 'PaperworkIcon', color: 'text-purple-500', bg: 'bg-purple-50' },
@@ -22558,7 +22647,7 @@ function GuidesView({
           </div>
 
           {/* Browse by topic */}
-          <div className="px-6 pt-4 pb-2">
+          <div className="pt-2 pb-1">
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-bold text-slate-900">Browse by topic</h3>
               {selectedCategory && !isNavigatedMode && (
@@ -22605,14 +22694,14 @@ function GuidesView({
           </div>
 
           {/* Main Articles List */}
-          <div id="all-guides-section" className="px-6 pt-6 scroll-mt-6">
+          <div id="all-guides-section" className="pt-2 scroll-mt-6">
             <h3 className="font-bold text-slate-900 mb-4">
               {selectedCategory && !isNavigatedMode
                 ? `${categories.find(c => c.id === selectedCategory)?.title || 'Selected'} Guides` 
                 : 'All guides'}
             </h3>
             {filteredArticles.length > 0 ? (
-              <div className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
                 {filteredArticles.map((article: any) => (
                   <GuideCardItem
                     key={article.id}
@@ -23108,7 +23197,7 @@ function MarketplaceView({
   };
 
   return (
-    <div className="px-4 md:px-10 pt-7 sm:pt-8 lg:pt-10 pb-32 space-y-6 max-w-7xl mx-auto">
+    <div className="px-4 sm:px-6 lg:px-8 pt-7 sm:pt-8 lg:pt-10 pb-32 space-y-6 max-w-6xl mx-auto w-full">
       {/* Modern, Clean Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -23164,30 +23253,42 @@ function MarketplaceView({
 
       {/* Unified Search & Filters Card */}
       <div className="bg-white rounded-3xl border border-slate-200/90 p-4 sm:p-5 shadow-2xs space-y-3.5">
-        {/* Search Input */}
-        <div className="relative">
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-purple-600" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search school uniforms, kids clothes, bikes, sofa, coffee machine, books, electronics..."
-            className="w-full pl-11 pr-10 py-3 bg-slate-50 rounded-2xl border border-slate-200/90 focus:bg-white focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 outline-none text-sm text-slate-900 placeholder:text-slate-400 font-medium transition-all"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute right-3.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-200/60 rounded-full transition-colors cursor-pointer"
-              title="Clear search"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
+        {/* Top Row: Search Input + Search CTA */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+          <div className="relative flex-1">
+            <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-purple-600" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search school uniforms, kids clothes, bikes, sofa, coffee machine, books, electronics..."
+              className="w-full pl-11 pr-10 py-3 bg-slate-50 rounded-2xl border border-slate-200/90 focus:bg-white focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 outline-none text-sm text-slate-900 placeholder:text-slate-400 font-medium transition-all"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-3.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-200/60 rounded-full transition-colors cursor-pointer"
+                title="Clear search"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              document.getElementById('marketplace-listings-results')?.scrollIntoView({ behavior: 'smooth' });
+            }}
+            className="px-5 py-3 bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs sm:text-sm rounded-2xl shadow-md shadow-purple-600/20 active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-2 shrink-0 whitespace-nowrap"
+          >
+            <Search className="w-4 h-4 stroke-[2.5]" />
+            <span>Search Listings</span>
+          </button>
         </div>
 
         {/* Controls Bar: Category, Location, Dynamic Price Range, Condition, Sort */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1 border-t border-slate-100">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-slate-100">
           <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
             {/* Category Select Dropdown */}
             <div className="relative">
@@ -23273,7 +23374,7 @@ function MarketplaceView({
               <button
                 type="button"
                 onClick={resetFilters}
-                className="px-2.5 py-1.5 text-xs font-bold text-purple-700 hover:text-purple-900 transition-colors flex items-center gap-1 cursor-pointer"
+                className="px-2.5 py-1.5 text-xs font-bold text-purple-700 hover:text-purple-900 bg-purple-50 hover:bg-purple-100 rounded-xl transition-colors flex items-center gap-1 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Reset</span>
@@ -23324,36 +23425,6 @@ function MarketplaceView({
                 <ListIcon className="w-4 h-4" />
               </button>
             </div>
-          </div>
-        </div>
-
-        {/* Search Action Button below filters */}
-        <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="text-xs text-slate-500 font-medium w-full sm:w-auto text-center sm:text-left">
-            <span>Showing <strong className="text-slate-900 font-bold">{filteredAds.length}</strong> {filteredAds.length === 1 ? 'listing' : 'listings'}</span>
-            {selectedCategory !== 'All' && <span> in <strong className="text-purple-700">{selectedCategory}</strong></span>}
-          </div>
-          <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-            {hasActiveFilters && (
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="flex-1 sm:flex-none px-3.5 py-2.5 text-xs font-bold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Reset</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                document.getElementById('marketplace-listings-results')?.scrollIntoView({ behavior: 'smooth' });
-              }}
-              className="flex-1 sm:flex-none px-6 py-2.5 bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs rounded-xl shadow-md shadow-purple-600/20 active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-2"
-            >
-              <Search className="w-3.5 h-3.5 stroke-[2.5]" />
-              <span>Search Listings</span>
-            </button>
           </div>
         </div>
       </div>
@@ -23571,7 +23642,7 @@ function MarketplaceView({
           </div>
         ) : (
           /* List View */
-          <div className="space-y-3">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
             {filteredAds.map((ad) => {
               const isSaved = effectiveSavedIds.includes(String(ad.id));
               const displayPrice = formatDisplayPrice(ad.price);
@@ -24759,129 +24830,145 @@ function ProfileView({
 
   return (
     <div className="min-h-full w-full pb-24 flex flex-col bg-slate-50/50">
-      <div className="w-full max-w-xl mx-auto px-4 sm:px-6 pt-7 sm:pt-8 lg:pt-10 space-y-6">
-        {/* Minimal Profile Header */}
-        <div className="flex flex-col items-center text-center pt-1 pb-2">
-          <div 
-            onClick={handleAvatarClick}
-            className="relative w-22 h-22 rounded-full bg-brand-blue/10 ring-4 ring-white shadow-sm overflow-hidden mb-3.5 flex items-center justify-center cursor-pointer group"
-            title="Change profile photo"
-          >
-            {userProfile?.avatar_url ? (
-              <img src={userProfile.avatar_url} alt={displayName} className="w-full h-full object-cover group-hover:opacity-60 transition-opacity" />
-            ) : (
-              <User className="w-10 h-10 text-brand-blue group-hover:opacity-60 transition-opacity" />
-            )}
+      <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 pt-7 sm:pt-8 lg:pt-10">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-6 lg:gap-8 items-start">
+          {/* Profile Identity Column */}
+          <div className="md:col-span-4 md:sticky md:top-6 md:bg-white md:rounded-3xl md:border md:border-slate-200/70 md:p-5 lg:p-6 md:shadow-2xs">
+            <div className="flex flex-col items-center text-center pt-1 pb-2 md:py-0">
+              <div 
+                onClick={handleAvatarClick}
+                className="relative w-22 h-22 rounded-full bg-brand-blue/10 ring-4 ring-white md:ring-slate-50 shadow-sm overflow-hidden mb-3.5 flex items-center justify-center cursor-pointer group"
+                title="Change profile photo"
+              >
+                {userProfile?.avatar_url ? (
+                  <img src={userProfile.avatar_url} alt={displayName} className="w-full h-full object-cover group-hover:opacity-60 transition-opacity" />
+                ) : (
+                  <User className="w-10 h-10 text-brand-blue group-hover:opacity-60 transition-opacity" />
+                )}
 
-            <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-slate-900/20">
-              {isUpdatingAvatar ? (
-                <Loader2 className="w-5 h-5 text-white animate-spin" />
-              ) : (
-                <Camera className="w-5 h-5 text-white" />
+                <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-slate-900/20">
+                  {isUpdatingAvatar ? (
+                    <Loader2 className="w-5 h-5 text-white animate-spin" />
+                  ) : (
+                    <Camera className="w-5 h-5 text-white" />
+                  )}
+                </div>
+
+                {!isUpdatingAvatar && (
+                  <div className="absolute bottom-1 right-1 p-1 bg-white rounded-full shadow-sm border border-slate-100 text-brand-blue lg:hidden">
+                    <Camera className="w-3 h-3" />
+                  </div>
+                )}
+                <input 
+                  type="file"
+                  ref={avatarInputRef}
+                  onChange={handleAvatarChange}
+                  accept="image/*"
+                  className="hidden"
+                />
+              </div>
+
+              <h2 className="text-2xl sm:text-3xl md:text-xl lg:text-2xl font-bold font-display text-brand-navy tracking-tight flex items-center justify-center gap-2">
+                <span>{displayName}</span>
+                {unreadConversations.length > 0 && (
+                  <motion.button
+                    initial={{ opacity: 0, scale: 0.8 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    onClick={() => onNavigate?.('messages' as any)}
+                    className="relative group active:scale-90 transition-all cursor-pointer"
+                    title={`${unreadConversations.length} new message${unreadConversations.length > 1 ? 's' : ''}`}
+                  >
+                    <div className="w-6 h-6 rounded-full bg-white flex items-center justify-center border border-slate-200 shadow-2xs group-hover:border-brand-blue/30 transition-all">
+                      <MessageCircle className="w-3.5 h-3.5 text-slate-400 group-hover:text-brand-blue" />
+                    </div>
+                    <span className="absolute -top-0.5 -right-0.5 flex h-2 w-2">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-500 border border-white"></span>
+                    </span>
+                  </motion.button>
+                )}
+              </h2>
+
+              {userEmail && (
+                <p className="text-xs text-slate-400 mt-1 break-all">{userEmail}</p>
               )}
+
+              {isAdmin && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 bg-brand-blue/10 text-brand-blue text-[10px] font-semibold uppercase tracking-widest rounded-full mt-2">
+                  <ShieldCheck className="w-3 h-3" /> Admin
+                </span>
+              )}
+
+              {/* Tablet & Desktop Logout inside Profile Card */}
+              <div className="hidden md:block w-full mt-6 pt-4 border-t border-slate-100">
+                <button 
+                  type="button"
+                  onClick={handleLogout}
+                  className="w-full py-2.5 rounded-xl text-sm font-medium text-slate-500 hover:text-rose-600 hover:bg-rose-50/70 transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4" />
+                  <span>Logout</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Grouped Menu Cards Column */}
+          <div className="md:col-span-8 space-y-4">
+            <div className="bg-white rounded-3xl border border-slate-200/60 shadow-2xs overflow-hidden divide-y divide-slate-100/80">
+              {primaryMenuItems.map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={() => item.action ? item.action() : setActiveSubPage(item.label)}
+                  className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50/70 active:bg-slate-100/60 transition-colors group cursor-pointer text-left"
+                >
+                  <div className="flex items-center gap-3.5">
+                    <div className={cn("w-8 h-8 rounded-xl flex items-center justify-center shrink-0", item.badgeBg)}>
+                      <item.icon className={cn("w-4 h-4", item.iconColor)} />
+                    </div>
+                    <span className="text-[15px] font-medium text-slate-700 group-hover:text-brand-navy transition-colors">
+                      {item.label}
+                    </span>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-brand-blue transition-colors" />
+                </button>
+              ))}
             </div>
 
-            {!isUpdatingAvatar && (
-              <div className="absolute bottom-1 right-1 p-1 bg-white rounded-full shadow-sm border border-slate-100 text-brand-blue xl:hidden">
-                <Camera className="w-3 h-3" />
-              </div>
-            )}
-            <input 
-              type="file"
-              ref={avatarInputRef}
-              onChange={handleAvatarChange}
-              accept="image/*"
-              className="hidden"
-            />
-          </div>
-
-          <h2 className="text-2xl sm:text-3xl font-bold font-display text-brand-navy tracking-tight flex items-center justify-center gap-2">
-            <span>{displayName}</span>
-            {unreadConversations.length > 0 && (
-              <motion.button
-                initial={{ opacity: 0, scale: 0.8 }}
-                animate={{ opacity: 1, scale: 1 }}
-                onClick={() => onNavigate?.('messages' as any)}
-                className="relative group active:scale-90 transition-all cursor-pointer"
-                title={`${unreadConversations.length} new message${unreadConversations.length > 1 ? 's' : ''}`}
-              >
-                <div className="w-6 h-6 rounded-full bg-white flex items-center justify-center border border-slate-200 shadow-2xs group-hover:border-brand-blue/30 transition-all">
-                  <MessageCircle className="w-3.5 h-3.5 text-slate-400 group-hover:text-brand-blue" />
-                </div>
-                <span className="absolute -top-0.5 -right-0.5 flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-500 border border-white"></span>
-                </span>
-              </motion.button>
-            )}
-          </h2>
-
-          {userEmail && (
-            <p className="text-xs text-slate-400 mt-1">{userEmail}</p>
-          )}
-
-          {isAdmin && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 bg-brand-blue/10 text-brand-blue text-[10px] font-semibold uppercase tracking-widest rounded-full mt-2">
-              <ShieldCheck className="w-3 h-3" /> Admin
-            </span>
-          )}
-        </div>
-
-        {/* Grouped Menu Cards */}
-        <div className="space-y-3.5">
-          <div className="bg-white rounded-3xl border border-slate-200/60 shadow-2xs overflow-hidden divide-y divide-slate-100/80">
-            {primaryMenuItems.map((item) => (
-              <button
-                key={item.label}
-                type="button"
-                onClick={() => item.action ? item.action() : setActiveSubPage(item.label)}
-                className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50/70 active:bg-slate-100/60 transition-colors group cursor-pointer text-left"
-              >
-                <div className="flex items-center gap-3.5">
-                  <div className={cn("w-8 h-8 rounded-xl flex items-center justify-center shrink-0", item.badgeBg)}>
-                    <item.icon className={cn("w-4 h-4", item.iconColor)} />
+            <div className="bg-white rounded-3xl border border-slate-200/60 shadow-2xs overflow-hidden divide-y divide-slate-100/80">
+              {secondaryMenuItems.map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={() => setActiveSubPage(item.label)}
+                  className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50/70 active:bg-slate-100/60 transition-colors group cursor-pointer text-left"
+                >
+                  <div className="flex items-center gap-3.5">
+                    <div className={cn("w-8 h-8 rounded-xl flex items-center justify-center shrink-0", item.badgeBg)}>
+                      <item.icon className={cn("w-4 h-4", item.iconColor)} />
+                    </div>
+                    <span className="text-[15px] font-medium text-slate-700 group-hover:text-brand-navy transition-colors">
+                      {item.label}
+                    </span>
                   </div>
-                  <span className="text-[15px] font-medium text-slate-700 group-hover:text-brand-navy transition-colors">
-                    {item.label}
-                  </span>
-                </div>
-                <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-brand-blue transition-colors" />
-              </button>
-            ))}
-          </div>
+                  <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-brand-blue transition-colors" />
+                </button>
+              ))}
+            </div>
 
-          <div className="bg-white rounded-3xl border border-slate-200/60 shadow-2xs overflow-hidden divide-y divide-slate-100/80">
-            {secondaryMenuItems.map((item) => (
-              <button
-                key={item.label}
+            {/* Mobile Logout */}
+            <div className="pt-2 md:hidden">
+              <button 
                 type="button"
-                onClick={() => setActiveSubPage(item.label)}
-                className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50/70 active:bg-slate-100/60 transition-colors group cursor-pointer text-left"
+                onClick={handleLogout}
+                className="w-full py-3 text-sm font-medium text-slate-400 hover:text-rose-500 transition-colors flex items-center justify-center gap-2 cursor-pointer"
               >
-                <div className="flex items-center gap-3.5">
-                  <div className={cn("w-8 h-8 rounded-xl flex items-center justify-center shrink-0", item.badgeBg)}>
-                    <item.icon className={cn("w-4 h-4", item.iconColor)} />
-                  </div>
-                  <span className="text-[15px] font-medium text-slate-700 group-hover:text-brand-navy transition-colors">
-                    {item.label}
-                  </span>
-                </div>
-                <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-brand-blue transition-colors" />
+                <LogOut className="w-4 h-4" />
+                <span>Logout</span>
               </button>
-            ))}
+            </div>
           </div>
-        </div>
-
-        {/* Logout */}
-        <div className="pt-2">
-          <button 
-            type="button"
-            onClick={handleLogout}
-            className="w-full py-3 text-sm font-medium text-slate-400 hover:text-rose-500 transition-colors flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <LogOut className="w-4 h-4" />
-            <span>Logout</span>
-          </button>
         </div>
       </div>
 
@@ -27277,8 +27364,8 @@ function LegalPageView({ docKey, onBack }: { docKey: string, onBack: () => void 
 
 function SEOFooter({ onNavigate, onReturnToWebsite }: { onNavigate: (view: View) => void, onReturnToWebsite?: () => void }) {
   return (
-    <footer className="hidden xl:block bg-[#E9ECFF] text-[#0A0F2C] py-16 px-8 border-t border-[#0A0F2C]/5 mt-20 mb-0">
-      <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-4 gap-12">
+    <footer className="hidden lg:block bg-[#E9ECFF] text-[#0A0F2C] py-16 px-6 lg:px-8 border-t border-[#0A0F2C]/5 mt-20 mb-0">
+      <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-4 gap-12">
         <div className="space-y-6 col-span-1 lg:col-span-1 flex flex-col items-center text-center">
           <Logo />
           <p className="text-[13px] leading-relaxed max-w-xs text-[#0A0F2C]/70 font-medium">

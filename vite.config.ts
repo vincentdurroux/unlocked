@@ -12,6 +12,15 @@ export default defineConfig(({mode}) => {
     env.ONESIGNAL_APP_ID ||
     '10a14311-a42a-4681-9682-ce965d80ae75';
 
+  const googleMapsKey =
+    process.env.GOOGLE_MAPS_PLATFORM_KEY ||
+    env.GOOGLE_MAPS_PLATFORM_KEY ||
+    process.env.VITE_GOOGLE_MAPS_API_KEY ||
+    env.VITE_GOOGLE_MAPS_API_KEY ||
+    process.env.GOOGLE_MAPS_API_KEY ||
+    env.GOOGLE_MAPS_API_KEY ||
+    '';
+
   return {
     envPrefix: ['VITE_', 'NEXT_PUBLIC_'],
     plugins: [
@@ -25,7 +34,7 @@ export default defineConfig(({mode}) => {
       },
     ],
     define: {
-      'process.env.GOOGLE_MAPS_PLATFORM_KEY': JSON.stringify(env.GOOGLE_MAPS_PLATFORM_KEY || ''),
+      'process.env.GOOGLE_MAPS_PLATFORM_KEY': JSON.stringify(googleMapsKey),
       'process.env.NEXT_PUBLIC_ONESIGNAL_APP_ID': JSON.stringify(onesignalAppId),
       'process.env.ONESIGNAL_APP_ID': JSON.stringify(onesignalAppId),
     },
