@@ -6,8 +6,11 @@ import {
   BookOpen,
   Briefcase,
   Calendar,
+  Check,
+  CheckCheck,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
   Clock,
   Filter,
   Globe,
@@ -19,12 +22,15 @@ import {
   MapPin,
   MessageCircle,
   MessageSquare,
+  MoreHorizontal,
   Navigation,
   Phone,
   Search,
+  Send,
   Share2,
   ShieldCheck,
   Shirt,
+  Smile,
   Sparkles,
   Star,
   Sun,
@@ -41,6 +47,8 @@ import socialEventsImg from '../assets/images/valencia_social_events_17956341201
 import cityGuideImg from '../assets/images/valencia_city_guide_1795634119504.jpg';
 import stuffCityBikeImg from '../assets/images/stuff_city_bike_1795643319057.jpg';
 import mockProClaraImg from '../assets/images/mock_pro_clara_portrait_1795647753752.jpg';
+import eventSunsetJazzImg from '../assets/images/event_sunset_jazz_1796047962169.jpg';
+import eventArtisanMarketImg from '../assets/images/event_artisan_market_1796047963258.jpg';
 
 const APP_STORE_URL = 'https://apps.apple.com/es/app/mycityunlocked/id6780855463?l=en-GB';
 const GOOGLE_PLAY_URL = 'https://play.google.com/store/apps/details?id=app.mycityunlocked.twa';
@@ -212,6 +220,60 @@ const MOCK_EVENTS = [
     dateLabel: 'Sun · 11:00',
     location: 'Arts Courtyard',
     category: 'Culture',
+    image: eventArtisanMarketImg,
+  },
+];
+
+const WEEKEND_HIGHLIGHT_ITEMS: Array<{
+  id: string;
+  title: string;
+  dateLabel: string;
+  category: string;
+  location: string;
+  image: string;
+  isFree?: boolean;
+}> = [
+  {
+    id: 'wh-1',
+    title: 'Acoustic Sunset Jazz Night',
+    dateLabel: 'Sat · 20:30',
+    category: 'Live Music',
+    location: 'Old Town Courtyard',
+    image: eventSunsetJazzImg,
+    isFree: true,
+  },
+  {
+    id: 'wh-2',
+    title: 'International Rooftop Aperitivo',
+    dateLabel: 'Fri · 19:30',
+    category: 'Social',
+    location: 'Old Town Terrace',
+    image: socialEventsImg,
+  },
+  {
+    id: 'wh-3',
+    title: 'Artisan Courtyard Market',
+    dateLabel: 'Sun · 11:00',
+    category: 'Culture',
+    location: 'Historic Cloister',
+    image: eventArtisanMarketImg,
+    isFree: true,
+  },
+  {
+    id: 'wh-4',
+    title: 'Saturday Park Run & Coffee',
+    dateLabel: 'Sat · 09:30',
+    category: 'Sports',
+    location: 'Central River Park',
+    image: cityGuideImg,
+    isFree: true,
+  },
+  {
+    id: 'wh-5',
+    title: 'Golden Hour Rooftop Cinema',
+    dateLabel: 'Sun · 21:00',
+    category: 'Cinema',
+    location: 'Skyline Pavilion',
     image: heroCityImg,
   },
 ];
@@ -752,6 +814,61 @@ const HERO_AMBIENT_PINS: Array<{
 ];
 
 /**
+ * Samples evenly spaced percentage coordinates along a quadratic Bézier route
+ * ("M x0 y0 Q cx cy, x1 y1") so route indicators render as crisp circular dots.
+ */
+function sampleQuadraticRouteDots(routePath: string): Array<{ x: number; y: number }> {
+  const match = routePath.match(
+    /M\s*([-\d.]+)\s+([-\d.]+)\s*Q\s*([-\d.]+)\s+([-\d.]+)[,\s]+([-\d.]+)\s+([-\d.]+)/i
+  );
+  if (!match) return [];
+  const [, x0, y0, cx, cy, x1, y1] = match.map(Number);
+
+  const steps = 60;
+  const pts: Array<{ x: number; y: number; dist: number }> = [];
+  let total = 0;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const inv = 1 - t;
+    const x = inv * inv * x0 + 2 * inv * t * cx + t * t * x1;
+    const y = inv * inv * y0 + 2 * inv * t * cy + t * t * y1;
+    if (i > 0) {
+      const prev = pts[i - 1];
+      total += Math.hypot(x - prev.x, y - prev.y);
+    }
+    pts.push({ x, y, dist: total });
+  }
+
+  const startMargin = 3.1;
+  const endMargin = 2.6;
+  const usable = total - startMargin - endMargin;
+  if (usable <= 0) return [];
+
+  const spacing = 2.15;
+  const segments = Math.max(4, Math.round(usable / spacing));
+  const dots: Array<{ x: number; y: number }> = [];
+
+  for (let k = 0; k <= segments; k++) {
+    const target = startMargin + (k / segments) * usable;
+    let idx = 1;
+    while (idx < pts.length - 1 && pts[idx].dist < target) idx++;
+    const a = pts[idx - 1];
+    const b = pts[idx];
+    const span = b.dist - a.dist || 1;
+    const ratio = (target - a.dist) / span;
+    dots.push({
+      x: a.x + (b.x - a.x) * ratio,
+      y: a.y + (b.y - a.y) * ratio,
+    });
+  }
+  return dots;
+}
+
+const HERO_ROUTE_DOTS: Record<string, Array<{ x: number; y: number }>> = Object.fromEntries(
+  HERO_MAP_SPOTS.map((spot) => [spot.id, sampleQuadraticRouteDots(spot.routePath)])
+);
+
+/**
  * Organic, realistic living city map hero showcase with smooth camera panning,
  * self-drawing routes from the user's location, and genuinely geolocated spots.
  */
@@ -777,7 +894,7 @@ const HeroCityMapVisual = React.memo(function HeroCityMapVisual() {
       initial={prefersReducedMotion ? false : { opacity: 0, y: 18, scale: 0.985 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ duration: 0.8, delay: 0.08, ease: APPLE_EASE }}
-      className="relative h-[460px] sm:h-[520px] rounded-[32px] overflow-hidden border border-slate-200/90 bg-[#F2F4F7] shadow-[0_24px_60px_rgba(10,15,44,0.09)] pointer-events-none select-none will-change-transform"
+      className="relative h-[460px] sm:h-[520px] overflow-hidden bg-white pointer-events-none select-none will-change-transform"
     >
       {/* Living camera container: subtly pans & glides toward the active spot */}
       <motion.div
@@ -904,29 +1021,48 @@ const HeroCityMapVisual = React.memo(function HeroCityMapVisual() {
           </g>
         </svg>
 
-        {/* Percentage-aligned animated route line (tablet/desktop only — keeps narrow mobile view clean) */}
-        <svg
-          viewBox="0 0 100 100"
-          preserveAspectRatio="none"
-          className="hidden sm:block absolute inset-0 w-full h-full pointer-events-none z-10"
+        {/* Percentage-aligned animated dotted route across mobile, tablet & desktop */}
+        <div
+          className="absolute inset-0 w-full h-full pointer-events-none z-10"
           aria-hidden="true"
         >
           <AnimatePresence mode="wait">
-            <motion.path
+            <motion.div
               key={activeSpot.id}
-              d={activeSpot.routePath}
-              fill="none"
-              stroke={activeSpot.accentHex}
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              vectorEffect="non-scaling-stroke"
-              initial={prefersReducedMotion ? { pathLength: 1, opacity: 0.65 } : { pathLength: 0, opacity: 0.15 }}
-              animate={{ pathLength: 1, opacity: 0.72 }}
-              exit={{ opacity: 0, transition: { duration: 0.35, ease: APPLE_EASE } }}
-              transition={{ duration: 0.85, ease: APPLE_EASE }}
-            />
+              initial={{ opacity: 1 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0, transition: { duration: 0.3, ease: APPLE_EASE } }}
+              className="absolute inset-0"
+            >
+              {(HERO_ROUTE_DOTS[activeSpot.id] || []).map((dot, idx, arr) => (
+                <motion.span
+                  key={`${activeSpot.id}-dot-${idx}`}
+                  style={{
+                    left: `${dot.x}%`,
+                    top: `${dot.y}%`,
+                    backgroundColor: activeSpot.accentHex,
+                  }}
+                  initial={
+                    prefersReducedMotion
+                      ? { opacity: 0.82, scale: 1 }
+                      : { opacity: 0, scale: 0.35 }
+                  }
+                  animate={{ opacity: 0.86, scale: 1 }}
+                  transition={
+                    prefersReducedMotion
+                      ? { duration: 0.2 }
+                      : {
+                          duration: 0.34,
+                          delay: (idx / Math.max(1, arr.length - 1)) * 0.52,
+                          ease: APPLE_EASE,
+                        }
+                  }
+                  className="absolute -translate-x-1/2 -translate-y-1/2 w-[4.5px] h-[4.5px] sm:w-[5.5px] sm:h-[5.5px] rounded-full ring-[1.5px] ring-white/90 shadow-[0_1px_3px_rgba(10,15,44,0.18)] will-change-transform"
+                />
+              ))}
+            </motion.div>
           </AnimatePresence>
-        </svg>
+        </div>
 
         {/* Realistic "You are here" blue GPS dot with gentle concentric pulse */}
         <div className="absolute top-[52%] left-[46%] -translate-x-1/2 -translate-y-1/2 z-10 flex items-center justify-center">
@@ -1102,12 +1238,45 @@ const HeroCityMapVisual = React.memo(function HeroCityMapVisual() {
         })}
       </motion.div>
 
-      {/* Subtle realistic edge softening pinned to outer viewport frame */}
+      {/* Seamless edge-fade overlays blending the map organically into the white background */}
       <div
+        aria-hidden="true"
+        className="absolute inset-x-0 top-0 h-14 sm:h-20 pointer-events-none z-40"
+        style={{
+          background:
+            'linear-gradient(to bottom, #ffffff 0%, rgba(255,255,255,0.92) 20%, rgba(255,255,255,0.55) 52%, rgba(255,255,255,0) 100%)',
+        }}
+      />
+      <div
+        aria-hidden="true"
+        className="absolute inset-x-0 bottom-0 h-14 sm:h-20 pointer-events-none z-40"
+        style={{
+          background:
+            'linear-gradient(to top, #ffffff 0%, rgba(255,255,255,0.92) 20%, rgba(255,255,255,0.55) 52%, rgba(255,255,255,0) 100%)',
+        }}
+      />
+      <div
+        aria-hidden="true"
+        className="absolute inset-y-0 left-0 w-12 sm:w-20 pointer-events-none z-40"
+        style={{
+          background:
+            'linear-gradient(to right, #ffffff 0%, rgba(255,255,255,0.92) 20%, rgba(255,255,255,0.55) 52%, rgba(255,255,255,0) 100%)',
+        }}
+      />
+      <div
+        aria-hidden="true"
+        className="absolute inset-y-0 right-0 w-12 sm:w-20 pointer-events-none z-40"
+        style={{
+          background:
+            'linear-gradient(to left, #ffffff 0%, rgba(255,255,255,0.92) 20%, rgba(255,255,255,0.55) 52%, rgba(255,255,255,0) 100%)',
+        }}
+      />
+      <div
+        aria-hidden="true"
         className="absolute inset-0 pointer-events-none z-40"
         style={{
           background:
-            'radial-gradient(circle at 50% 50%, transparent 64%, rgba(242,244,247,0.68) 100%)',
+            'radial-gradient(ellipse 72% 70% at 50% 50%, rgba(255,255,255,0) 60%, rgba(255,255,255,0.68) 88%, #ffffff 100%)',
         }}
       />
     </motion.div>
@@ -1721,6 +1890,656 @@ const AnimatedFindProsShowcase = React.memo(function AnimatedFindProsShowcase({
   );
 });
 
+/**
+ * Isolated memoized Weekend Highlights rotating poster carousel overlaid on the
+ * Events app screen preview. Purely visual (non-clickable) and continuously
+ * rotates smoothly while in view.
+ */
+const AnimatedEventsWeekendCarousel = React.memo(function AnimatedEventsWeekendCarousel() {
+  const prefersReducedMotion = useReducedMotion();
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const isInView = useInView(containerRef, { amount: 0.2 });
+  const [activeIndex, setActiveIndex] = useState<number>(0);
+
+  const total = WEEKEND_HIGHLIGHT_ITEMS.length;
+
+  useEffect(() => {
+    if (prefersReducedMotion || !isInView) return;
+    const timer = window.setInterval(() => {
+      setActiveIndex((prev) => (prev + 1) % total);
+    }, 2700);
+    return () => window.clearInterval(timer);
+  }, [prefersReducedMotion, isInView, total]);
+
+  return (
+    <motion.div
+      ref={containerRef}
+      initial={prefersReducedMotion ? false : { opacity: 0, y: 22, scale: 0.96 }}
+      whileInView={{ opacity: 1, y: 0, scale: 1 }}
+      viewport={{ once: true, amount: 0.25 }}
+      transition={{ duration: 0.68, delay: 0.12, ease: APPLE_EASE }}
+      className="rounded-[26px] bg-gradient-to-b from-white via-amber-50/45 to-orange-50/35 border border-amber-200/85 shadow-[0_26px_65px_rgba(10,15,44,0.18)] p-3.5 sm:p-4 relative overflow-hidden text-left pointer-events-none select-none will-change-transform"
+    >
+      {/* Subtle warm ambient glow */}
+      <div
+        aria-hidden="true"
+        className="absolute -top-12 -right-12 w-36 h-36 bg-amber-200/30 rounded-full blur-2xl pointer-events-none"
+      />
+
+      {/* Header matching LandingEventHighlightsCard */}
+      <div className="relative z-10 flex items-center gap-2 mb-2.5">
+        <div className="w-7 h-7 rounded-xl bg-gradient-to-br from-orange-500 to-amber-500 flex items-center justify-center text-white shadow-sm shadow-orange-500/25 shrink-0">
+          <Calendar className="w-3.5 h-3.5 stroke-[2.2]" />
+        </div>
+        <div className="min-w-0">
+          <p className="font-extrabold font-display text-[12.5px] sm:text-[13.5px] text-brand-navy tracking-tight leading-none truncate">
+            Weekend Highlights
+          </p>
+          <p className="text-[9px] text-slate-500 font-semibold mt-0.5 truncate">
+            Fri–Sun · Curated city plans
+          </p>
+        </div>
+      </div>
+
+      {/* Continuously Rotating 3D Coverflow Poster Deck */}
+      <div
+        className="relative z-10 h-[196px] sm:h-[214px] w-full flex items-center justify-center overflow-hidden select-none"
+        style={{ perspective: '900px' }}
+      >
+        {WEEKEND_HIGHLIGHT_ITEMS.map((item, idx) => {
+          let offset = idx - activeIndex;
+          if (offset > Math.floor(total / 2)) offset -= total;
+          if (offset < -Math.floor(total / 2)) offset += total;
+
+          const isCenter = offset === 0;
+          const isFlank = Math.abs(offset) === 1;
+
+          const targetX = isCenter ? 0 : isFlank ? offset * 104 : offset * 172;
+          const targetY = isCenter ? -2 : isFlank ? 8 : 14;
+          const targetScale = isCenter ? 1 : isFlank ? 0.84 : 0.7;
+          const targetRotateY = isCenter ? 0 : isFlank ? -offset * 14 : -offset * 22;
+          const targetOpacity = isCenter ? 1 : isFlank ? 0.72 : 0;
+          const zIndex = isCenter ? 30 : isFlank ? 20 : 5;
+
+          return (
+            <motion.div
+              key={item.id}
+              initial={false}
+              animate={{
+                x: targetX,
+                y: targetY,
+                scale: targetScale,
+                rotateY: targetRotateY,
+                opacity: targetOpacity,
+              }}
+              transition={
+                prefersReducedMotion
+                  ? { duration: 0.15 }
+                  : {
+                      duration: 0.62,
+                      ease: APPLE_EASE,
+                    }
+              }
+              style={{ zIndex }}
+              className="absolute w-[124px] h-[176px] sm:w-[138px] sm:h-[196px] rounded-[18px] overflow-hidden bg-slate-900 shadow-[0_14px_30px_rgba(10,15,44,0.22)] text-left pointer-events-none will-change-transform"
+            >
+              <img
+                src={item.image}
+                alt={item.title}
+                referrerPolicy="no-referrer"
+                draggable={false}
+                className="absolute inset-0 w-full h-full object-cover"
+              />
+
+              {/* Active orange frame glow matching LandingEventHighlightsCard */}
+              <div
+                aria-hidden="true"
+                className={`absolute inset-0 rounded-[18px] ring-2 ring-inset transition-opacity duration-300 pointer-events-none z-20 ${
+                  isCenter
+                    ? 'ring-orange-500 opacity-100 shadow-[inset_0_0_20px_rgba(249,115,22,0.24)]'
+                    : 'ring-white/25 opacity-60'
+                }`}
+              />
+
+              {/* Contrast scrim for crisp bottom typography */}
+              <div
+                aria-hidden="true"
+                className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-slate-950 via-slate-950/78 to-transparent pointer-events-none z-10"
+              />
+
+              {/* Top timing & free labels matching EventSlideCard */}
+              <div className="absolute top-2 left-2 right-2 z-20 flex items-center justify-between gap-1 pointer-events-none">
+                <span
+                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-[8.5px] font-extrabold shadow-sm border transition-colors duration-300 whitespace-nowrap ${
+                    isCenter
+                      ? 'bg-orange-500 text-white border-orange-400'
+                      : 'bg-white/95 text-slate-800 border-slate-200/80'
+                  }`}
+                >
+                  {item.dateLabel}
+                </span>
+                {item.isFree && (
+                  <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[8px] font-extrabold bg-emerald-500 text-white shadow-sm whitespace-nowrap">
+                    Free
+                  </span>
+                )}
+              </div>
+
+              {/* Bottom event copy */}
+              <div className="absolute inset-x-0 bottom-0 p-2.5 z-20 pointer-events-none space-y-0.5">
+                <span className="block text-[8px] font-bold text-orange-400 uppercase tracking-wider truncate">
+                  {item.category}
+                </span>
+                <p className="font-display font-bold text-white text-[10.5px] sm:text-[11px] leading-snug line-clamp-2 drop-shadow-xs">
+                  {item.title}
+                </p>
+              </div>
+            </motion.div>
+          );
+        })}
+      </div>
+
+      {/* Synchronized visual pagination indicators */}
+      <div className="relative z-10 flex items-center justify-center gap-1.5 pt-2" aria-hidden="true">
+        {WEEKEND_HIGHLIGHT_ITEMS.map((item, idx) => {
+          const isDotActive = idx === activeIndex;
+          return (
+            <span
+              key={item.id}
+              className={`h-1.5 rounded-full transition-all duration-300 ${
+                isDotActive ? 'w-5 bg-orange-500' : 'w-1.5 bg-amber-300/85'
+              }`}
+            />
+          );
+        })}
+      </div>
+    </motion.div>
+  );
+});
+
+type MarketplaceChatPhase =
+  | 'idle'
+  | 'pressing'
+  | 'chat_open'
+  | 'typing_buyer'
+  | 'buyer_sent'
+  | 'seller_typing'
+  | 'seller_replied'
+  | 'closing';
+
+const DEMO_CHAT_BUYER_MESSAGE = 'Hi Marc! Is the Vintage City Bike still available?';
+const DEMO_CHAT_SELLER_REPLY =
+  "Hey! Yes, still available. Free around 5pm today if you'd like to see it!";
+
+/**
+ * Isolated memoized Marketplace showcase that animates tapping "Message Seller"
+ * and opening a faithful in-app MessagesView conversation with live typing,
+ * outgoing brand-blue bubble, read receipts, and seller reply. Purely visual.
+ */
+const AnimatedMarketplaceChatShowcase = React.memo(function AnimatedMarketplaceChatShowcase() {
+  const prefersReducedMotion = useReducedMotion();
+  const showcaseRef = useRef<HTMLDivElement | null>(null);
+  const isInView = useInView(showcaseRef, { amount: 0.25 });
+
+  const [phase, setPhase] = useState<MarketplaceChatPhase>(
+    prefersReducedMotion ? 'seller_replied' : 'idle'
+  );
+  const [typedLength, setTypedLength] = useState<number>(0);
+  const typedLengthRef = useRef<number>(typedLength);
+  typedLengthRef.current = typedLength;
+
+  useEffect(() => {
+    if (prefersReducedMotion) {
+      setPhase('seller_replied');
+      setTypedLength(0);
+      return;
+    }
+    if (!isInView) return;
+
+    if (phase === 'idle') {
+      const t = window.setTimeout(() => setPhase('pressing'), 1050);
+      return () => window.clearTimeout(t);
+    }
+
+    if (phase === 'pressing') {
+      const t = window.setTimeout(() => setPhase('chat_open'), 620);
+      return () => window.clearTimeout(t);
+    }
+
+    if (phase === 'chat_open') {
+      const t = window.setTimeout(() => {
+        setTypedLength(0);
+        setPhase('typing_buyer');
+      }, 680);
+      return () => window.clearTimeout(t);
+    }
+
+    if (phase === 'typing_buyer') {
+      if (typedLengthRef.current >= DEMO_CHAT_BUYER_MESSAGE.length) {
+        const t = window.setTimeout(() => {
+          setTypedLength(0);
+          setPhase('buyer_sent');
+        }, 380);
+        return () => window.clearTimeout(t);
+      }
+      const interval = window.setInterval(() => {
+        setTypedLength((prev) => {
+          const next = prev + 1;
+          if (next >= DEMO_CHAT_BUYER_MESSAGE.length) {
+            window.clearInterval(interval);
+          }
+          return Math.min(next, DEMO_CHAT_BUYER_MESSAGE.length);
+        });
+      }, 30);
+      return () => window.clearInterval(interval);
+    }
+
+    if (phase === 'buyer_sent') {
+      const t = window.setTimeout(() => setPhase('seller_typing'), 920);
+      return () => window.clearTimeout(t);
+    }
+
+    if (phase === 'seller_typing') {
+      const t = window.setTimeout(() => setPhase('seller_replied'), 1350);
+      return () => window.clearTimeout(t);
+    }
+
+    if (phase === 'seller_replied') {
+      const t = window.setTimeout(() => setPhase('closing'), 3100);
+      return () => window.clearTimeout(t);
+    }
+
+    if (phase === 'closing') {
+      const t = window.setTimeout(() => {
+        setTypedLength(0);
+        setPhase('idle');
+      }, 560);
+      return () => window.clearTimeout(t);
+    }
+  }, [phase, isInView, prefersReducedMotion]);
+
+  // Trigger transition once typing_buyer finishes typing all characters
+  useEffect(() => {
+    if (prefersReducedMotion || !isInView) return;
+    if (phase === 'typing_buyer' && typedLength >= DEMO_CHAT_BUYER_MESSAGE.length) {
+      const t = window.setTimeout(() => {
+        setTypedLength(0);
+        setPhase('buyer_sent');
+      }, 420);
+      return () => window.clearTimeout(t);
+    }
+  }, [phase, typedLength, isInView, prefersReducedMotion]);
+
+  const isPressingCta = phase === 'pressing';
+  const showChat =
+    phase === 'chat_open' ||
+    phase === 'typing_buyer' ||
+    phase === 'buyer_sent' ||
+    phase === 'seller_typing' ||
+    phase === 'seller_replied';
+  const showBuyerMessage =
+    phase === 'buyer_sent' || phase === 'seller_typing' || phase === 'seller_replied';
+  const isBuyerRead = phase === 'seller_typing' || phase === 'seller_replied';
+  const showSellerTyping = phase === 'seller_typing';
+  const showSellerReply = phase === 'seller_replied';
+  const composerText =
+    phase === 'typing_buyer' ? DEMO_CHAT_BUYER_MESSAGE.slice(0, typedLength) : '';
+  const hasComposerText = composerText.length > 0;
+
+  return (
+    <div
+      ref={showcaseRef}
+      className="relative mx-auto max-w-[600px] pt-2 pb-4 sm:pb-20 pointer-events-none select-none"
+    >
+      {/* Back Marketplace listing screen shifted right so the in-app chat overlaps cleanly in the lower-left corner */}
+      <div className="relative z-10 sm:translate-x-16 lg:translate-x-20">
+        <motion.div
+          initial={{ opacity: 0, y: 30 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.2 }}
+          transition={{ duration: 0.72, ease: APPLE_EASE }}
+        >
+          <motion.div
+            animate={{ scale: showChat ? 0.985 : 1 }}
+            transition={MODAL_SPRING}
+            className="will-change-transform"
+          >
+            <AppScreenFrame
+              idSuffix="stuff"
+              activeTab="marketplace"
+              disableScroll
+              nonInteractive
+            >
+              <div className="text-left">
+                <div className="rounded-[22px] bg-white border border-slate-200/90 overflow-hidden shadow-2xs">
+                  {/* Photo Banner matching AdDetailModal */}
+                  <div className="relative h-32 w-full bg-purple-50 overflow-hidden">
+                    <img
+                      src={MOCK_STUFF_ITEM.image}
+                      alt={MOCK_STUFF_ITEM.title}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute top-2 right-2 flex items-center gap-1">
+                      <span className="w-6 h-6 rounded-full bg-white/90 backdrop-blur-xs text-rose-500 shadow-xs flex items-center justify-center">
+                        <Heart className="w-3 h-3 fill-rose-500" />
+                      </span>
+                      <span className="w-6 h-6 rounded-full bg-white/90 backdrop-blur-xs text-slate-700 shadow-xs flex items-center justify-center">
+                        <Share2 className="w-3 h-3" />
+                      </span>
+                    </div>
+                    <div className="absolute bottom-2 left-1/2 -translate-x-1/2 flex items-center gap-1 bg-slate-950/40 backdrop-blur-xs px-2 py-0.5 rounded-full">
+                      <span className="w-3 h-1 rounded-full bg-white" />
+                      <span className="w-1 h-1 rounded-full bg-white/50" />
+                      <span className="w-1 h-1 rounded-full bg-white/50" />
+                    </div>
+                  </div>
+
+                  {/* Item Details matching AdDetailModal */}
+                  <div className="p-3 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-[8.5px] font-bold text-purple-600 uppercase tracking-wider">
+                          {MOCK_STUFF_ITEM.category}
+                        </p>
+                        <p className="text-[13px] font-bold text-slate-900 font-display leading-tight mt-0.5">
+                          {MOCK_STUFF_ITEM.title}
+                        </p>
+                      </div>
+                      <span className="text-[15px] font-extrabold text-purple-700 tabular-nums shrink-0">
+                        {MOCK_STUFF_ITEM.price}
+                      </span>
+                    </div>
+
+                    {/* Item attributes row */}
+                    <div className="flex flex-wrap items-center gap-1 text-[8.5px]">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-slate-100 rounded-lg font-medium text-slate-600">
+                        <Tag className="w-2.5 h-2.5" />
+                        {MOCK_STUFF_ITEM.condition}
+                      </span>
+                      <span className="px-2 py-0.5 bg-purple-50 rounded-lg font-bold text-purple-700">
+                        For {MOCK_STUFF_ITEM.type}
+                      </span>
+                      <span className="px-2 py-0.5 bg-slate-100 rounded-lg font-medium text-slate-600">
+                        {MOCK_STUFF_ITEM.delivery}
+                      </span>
+                      <span className="inline-flex items-center gap-0.5 px-2 py-0.5 bg-slate-100 rounded-lg font-medium text-slate-600">
+                        <Clock className="w-2.5 h-2.5" />
+                        {MOCK_STUFF_ITEM.postedAgo}
+                      </span>
+                    </div>
+
+                    {/* Seller bar matching AdDetailModal */}
+                    <div className="flex items-center justify-between px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-200/80">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className="w-6.5 h-6.5 rounded-full bg-purple-100 text-purple-800 flex items-center justify-center font-bold text-[10px] shrink-0">
+                          M
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-[10.5px] font-bold text-slate-900 truncate">
+                            {MOCK_STUFF_ITEM.sellerName}
+                          </p>
+                          <p className="text-[8.5px] text-slate-500 flex items-center gap-0.5 truncate">
+                            <MapPin className="w-2.5 h-2.5 text-purple-600 shrink-0" />
+                            <span>{MOCK_STUFF_ITEM.location}</span>
+                          </p>
+                        </div>
+                      </div>
+                      <span className="text-[8.5px] font-semibold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-full border border-purple-200 shrink-0">
+                        Seller
+                      </span>
+                    </div>
+
+                    {/* Description */}
+                    <div className="space-y-0.5">
+                      <p className="text-[9.5px] font-bold text-slate-900">Description</p>
+                      <p className="text-[9px] text-slate-600 leading-snug line-clamp-2">
+                        {MOCK_STUFF_ITEM.description}
+                      </p>
+                    </div>
+
+                    {/* Purple Contact CTA with animated tap feedback */}
+                    <div className="relative">
+                      <motion.div
+                        animate={{
+                          scale: isPressingCta ? 0.96 : 1,
+                          backgroundColor: isPressingCta ? '#7E22CE' : '#9333EA',
+                        }}
+                        transition={{ duration: 0.22, ease: APPLE_EASE }}
+                        className="w-full py-2 px-3 text-white font-bold text-[10px] rounded-xl flex items-center justify-center gap-1.5 shadow-sm shadow-purple-600/20 will-change-transform"
+                      >
+                        <MessageCircle className="w-3 h-3" />
+                        <span>Message Seller</span>
+                      </motion.div>
+
+                      <AnimatePresence>
+                        {isPressingCta && (
+                          <motion.span
+                            initial={{ scale: 0.45, opacity: 0.85 }}
+                            animate={{ scale: 2.2, opacity: 0 }}
+                            exit={{ opacity: 0 }}
+                            transition={{ duration: 0.58, ease: APPLE_EASE }}
+                            className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full border-2 border-white/90 bg-purple-400/25 will-change-transform"
+                          />
+                        )}
+                      </AnimatePresence>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </AppScreenFrame>
+          </motion.div>
+        </motion.div>
+      </div>
+
+      {/* Faithful MessagesView in-app chat modal springing open in the lower-left corner */}
+      <div className="relative z-20 -mt-14 mr-auto sm:mt-0 sm:absolute sm:left-0 sm:bottom-0 w-full max-w-[318px] sm:w-[346px] sm:max-w-none min-h-[306px] sm:min-h-0 pointer-events-none">
+        <AnimatePresence mode="wait">
+          {showChat && (
+            <motion.div
+              key="marketplace-chat-sheet"
+              initial={{ opacity: 0, scale: 0.9, x: 28, y: 18 }}
+              animate={{ opacity: 1, scale: 1, x: 0, y: 0 }}
+              exit={{
+                opacity: 0,
+                scale: 0.93,
+                x: 18,
+                y: 12,
+                transition: { duration: 0.34, ease: APPLE_EASE },
+              }}
+              transition={MODAL_SPRING}
+              style={{ transformOrigin: 'right center' }}
+              className="rounded-[24px] bg-[#F8FAFC] border border-slate-200/90 shadow-[0_26px_65px_rgba(10,15,44,0.22)] overflow-hidden flex flex-col text-left will-change-transform"
+            >
+              {/* Thread Header matching MessagesView.tsx */}
+              <div className="px-3 py-2.5 bg-white/95 border-b border-slate-200/75 flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="inline-flex items-center gap-0.5 text-[9.5px] font-semibold text-slate-600 shrink-0">
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                    <span>Chats</span>
+                  </span>
+
+                  <div className="w-7.5 h-7.5 rounded-full bg-purple-100 text-purple-800 border border-purple-200/80 flex items-center justify-center font-bold text-[10.5px] shrink-0">
+                    M
+                  </div>
+
+                  <div className="min-w-0">
+                    <p className="text-[11.5px] font-bold text-slate-900 font-display truncate leading-tight">
+                      {MOCK_STUFF_ITEM.sellerName}
+                    </p>
+                    <p
+                      className={`text-[9px] leading-tight mt-0.5 truncate transition-colors duration-200 ${
+                        showSellerTyping
+                          ? 'text-brand-blue font-semibold'
+                          : 'text-slate-400 font-medium'
+                      }`}
+                    >
+                      {showSellerTyping ? 'Typing...' : 'Community member · Direct message'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 text-slate-400 shrink-0">
+                  <MoreHorizontal className="w-3.5 h-3.5" />
+                  <X className="w-3.5 h-3.5" />
+                </div>
+              </div>
+
+              {/* Messages Scroll Area matching MessagesView.tsx */}
+              <div className="px-3 py-2.5 h-[196px] sm:h-[208px] flex flex-col justify-start overflow-hidden bg-[#F8FAFC]">
+                {/* Date Divider */}
+                <div className="flex items-center justify-center mb-2.5 shrink-0">
+                  <span className="text-[8.5px] font-semibold text-slate-400 px-2.5 py-0.5 bg-slate-200/55 rounded-full">
+                    Today
+                  </span>
+                </div>
+
+                {/* Empty starter hint before the first message is sent */}
+                <AnimatePresence mode="wait">
+                  {!showBuyerMessage ? (
+                    <motion.div
+                      key="chat-empty-starter"
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -6, transition: { duration: 0.18 } }}
+                      transition={{ duration: 0.28, ease: APPLE_EASE }}
+                      className="flex-1 flex flex-col items-center justify-center text-center px-4 space-y-1.5"
+                    >
+                      <div className="w-8 h-8 rounded-xl bg-brand-blue/10 text-brand-blue flex items-center justify-center">
+                        <MessageCircle className="w-4 h-4" />
+                      </div>
+                      <p className="text-[10.5px] font-bold text-slate-900 font-display">
+                        Start the conversation
+                      </p>
+                      <p className="text-[9px] text-slate-500 leading-snug max-w-[210px]">
+                        Message {MOCK_STUFF_ITEM.sellerName} directly about the{' '}
+                        {MOCK_STUFF_ITEM.title}.
+                      </p>
+                    </motion.div>
+                  ) : (
+                    <motion.div
+                      key="chat-thread-messages"
+                      initial={{ opacity: 1 }}
+                      animate={{ opacity: 1 }}
+                      className="flex flex-col gap-2.5"
+                    >
+                      {/* Outgoing Buyer Message Bubble (exact brand-blue geometry & read receipts) */}
+                      <motion.div
+                        initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        transition={{ duration: 0.24, ease: APPLE_EASE }}
+                        className="flex justify-end will-change-transform"
+                      >
+                        <div className="max-w-[84%] px-3 py-2 rounded-[16px] rounded-br-[5px] bg-brand-blue text-white shadow-xs shadow-brand-blue/15">
+                          <p className="text-[10px] sm:text-[10.5px] leading-[1.45]">
+                            {DEMO_CHAT_BUYER_MESSAGE}
+                          </p>
+                          <div className="flex items-center justify-end gap-1 mt-1 text-[8px] font-medium text-white/75 tabular-nums">
+                            <span>09:41</span>
+                            {isBuyerRead ? (
+                              <CheckCheck className="w-3 h-3 text-sky-200" />
+                            ) : (
+                              <Check className="w-3 h-3 text-white/75" />
+                            )}
+                          </div>
+                        </div>
+                      </motion.div>
+
+                      {/* Incoming Seller Typing Indicator OR Reply Bubble */}
+                      <AnimatePresence mode="wait">
+                        {showSellerTyping && (
+                          <motion.div
+                            key="seller-typing-bubble"
+                            initial={{ opacity: 0, y: 6 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: -4, transition: { duration: 0.14 } }}
+                            transition={{ duration: 0.2, ease: APPLE_EASE }}
+                            className="flex items-end gap-1.5"
+                          >
+                            <div className="w-5.5 h-5.5 rounded-full bg-purple-100 text-purple-800 border border-slate-200/80 flex items-center justify-center font-bold text-[8.5px] shrink-0">
+                              M
+                            </div>
+                            <div className="px-3 py-2.5 rounded-[16px] rounded-bl-[5px] bg-white border border-slate-200/75 shadow-2xs flex items-center gap-1">
+                              <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce [animation-delay:0ms]" />
+                              <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce [animation-delay:140ms]" />
+                              <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce [animation-delay:280ms]" />
+                            </div>
+                          </motion.div>
+                        )}
+
+                        {showSellerReply && (
+                          <motion.div
+                            key="seller-reply-bubble"
+                            initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                            animate={{ opacity: 1, y: 0, scale: 1 }}
+                            transition={{ duration: 0.26, ease: APPLE_EASE }}
+                            className="flex items-end gap-1.5 will-change-transform"
+                          >
+                            <div className="w-5.5 h-5.5 rounded-full bg-purple-100 text-purple-800 border border-slate-200/80 flex items-center justify-center font-bold text-[8.5px] shrink-0">
+                              M
+                            </div>
+                            <div className="max-w-[82%] px-3 py-2 rounded-[16px] rounded-bl-[5px] bg-white text-slate-800 border border-slate-200/75 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                              <p className="text-[10px] sm:text-[10.5px] leading-[1.45]">
+                                {DEMO_CHAT_SELLER_REPLY}
+                              </p>
+                              <div className="flex items-center justify-end mt-1 text-[8px] font-medium text-slate-400 tabular-nums">
+                                <span>09:42</span>
+                              </div>
+                            </div>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+
+              {/* Composer Area matching MessagesView.tsx */}
+              <div className="px-2.5 py-2 bg-white border-t border-slate-200/75 shrink-0">
+                <div
+                  className={`flex items-center gap-1.5 rounded-2xl p-1 pl-2 border transition-all duration-200 ${
+                    hasComposerText
+                      ? 'bg-white border-brand-blue/35 ring-2 ring-brand-blue/15'
+                      : 'bg-slate-100/85 border-transparent'
+                  }`}
+                >
+                  <span className="w-6.5 h-6.5 rounded-xl flex items-center justify-center text-slate-400 shrink-0">
+                    <Smile className="w-3.5 h-3.5" />
+                  </span>
+
+                  <div className="flex-1 min-w-0 py-1 text-[9.5px] leading-snug truncate">
+                    {hasComposerText ? (
+                      <span className="text-slate-800 font-normal inline-flex items-center">
+                        <span className="truncate">{composerText}</span>
+                        <span
+                          aria-hidden="true"
+                          className="inline-block w-[1.5px] h-3 bg-brand-blue ml-0.5 animate-pulse shrink-0"
+                        />
+                      </span>
+                    ) : (
+                      <span className="text-slate-400">Write a message...</span>
+                    )}
+                  </div>
+
+                  <span
+                    className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 transition-colors duration-200 ${
+                      hasComposerText
+                        ? 'bg-brand-blue text-white shadow-xs shadow-brand-blue/25'
+                        : 'bg-slate-200/80 text-slate-400'
+                    }`}
+                  >
+                    <Send className="w-3 h-3 translate-x-[0.5px]" />
+                  </span>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    </div>
+  );
+});
+
 export function WebLandingPage({
   allArticles,
   currentUser,
@@ -2077,107 +2896,7 @@ export function WebLandingPage({
 
 
 
-  // Real AdDetailModal ("Unlocked Good Stuff" single item sheet) layout with mockup article
-  const renderStuffScreenContent = () => (
-    <div className="text-left">
-      <div className="rounded-[22px] bg-white border border-slate-200/90 overflow-hidden shadow-2xs">
-        {/* Photo Banner matching AdDetailModal */}
-        <div className="relative h-32 w-full bg-purple-50 overflow-hidden">
-          <img
-            src={MOCK_STUFF_ITEM.image}
-            alt={MOCK_STUFF_ITEM.title}
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover"
-          />
-          <div className="absolute top-2 right-2 flex items-center gap-1">
-            <span className="w-6 h-6 rounded-full bg-white/90 backdrop-blur-xs text-rose-500 shadow-xs flex items-center justify-center">
-              <Heart className="w-3 h-3 fill-rose-500" />
-            </span>
-            <span className="w-6 h-6 rounded-full bg-white/90 backdrop-blur-xs text-slate-700 shadow-xs flex items-center justify-center">
-              <Share2 className="w-3 h-3" />
-            </span>
-          </div>
-          <div className="absolute bottom-2 left-1/2 -translate-x-1/2 flex items-center gap-1 bg-slate-950/40 backdrop-blur-xs px-2 py-0.5 rounded-full">
-            <span className="w-3 h-1 rounded-full bg-white" />
-            <span className="w-1 h-1 rounded-full bg-white/50" />
-            <span className="w-1 h-1 rounded-full bg-white/50" />
-          </div>
-        </div>
 
-        {/* Item Details matching AdDetailModal */}
-        <div className="p-3 space-y-2.5">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-[8.5px] font-bold text-purple-600 uppercase tracking-wider">
-                {MOCK_STUFF_ITEM.category}
-              </p>
-              <p className="text-[13px] font-bold text-slate-900 font-display leading-tight mt-0.5">
-                {MOCK_STUFF_ITEM.title}
-              </p>
-            </div>
-            <span className="text-[15px] font-extrabold text-purple-700 tabular-nums shrink-0">
-              {MOCK_STUFF_ITEM.price}
-            </span>
-          </div>
-
-          {/* Item attributes row */}
-          <div className="flex flex-wrap items-center gap-1 text-[8.5px]">
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-slate-100 rounded-lg font-medium text-slate-600">
-              <Tag className="w-2.5 h-2.5" />
-              {MOCK_STUFF_ITEM.condition}
-            </span>
-            <span className="px-2 py-0.5 bg-purple-50 rounded-lg font-bold text-purple-700">
-              For {MOCK_STUFF_ITEM.type}
-            </span>
-            <span className="px-2 py-0.5 bg-slate-100 rounded-lg font-medium text-slate-600">
-              {MOCK_STUFF_ITEM.delivery}
-            </span>
-            <span className="inline-flex items-center gap-0.5 px-2 py-0.5 bg-slate-100 rounded-lg font-medium text-slate-600">
-              <Clock className="w-2.5 h-2.5" />
-              {MOCK_STUFF_ITEM.postedAgo}
-            </span>
-          </div>
-
-          {/* Seller bar matching AdDetailModal */}
-          <div className="flex items-center justify-between px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-200/80">
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="w-6.5 h-6.5 rounded-full bg-purple-100 text-purple-800 flex items-center justify-center font-bold text-[10px] shrink-0">
-                M
-              </div>
-              <div className="min-w-0">
-                <p className="text-[10.5px] font-bold text-slate-900 truncate">{MOCK_STUFF_ITEM.sellerName}</p>
-                <p className="text-[8.5px] text-slate-500 flex items-center gap-0.5 truncate">
-                  <MapPin className="w-2.5 h-2.5 text-purple-600 shrink-0" />
-                  <span>{MOCK_STUFF_ITEM.location}</span>
-                </p>
-              </div>
-            </div>
-            <span className="text-[8.5px] font-semibold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-full border border-purple-200 shrink-0">
-              Seller
-            </span>
-          </div>
-
-          {/* Description */}
-          <div className="space-y-0.5">
-            <p className="text-[9.5px] font-bold text-slate-900">Description</p>
-            <p className="text-[9px] text-slate-600 leading-snug line-clamp-2">
-              {MOCK_STUFF_ITEM.description}
-            </p>
-          </div>
-
-          {/* Purple Contact CTA matching AdDetailModal */}
-          <button
-            type="button"
-            onClick={() => onNavigate('marketplace')}
-            className="w-full py-2 px-3 bg-purple-600 hover:bg-purple-700 text-white font-bold text-[10px] rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-          >
-            <MessageCircle className="w-3 h-3" />
-            <span>Message Seller</span>
-          </button>
-        </div>
-      </div>
-    </div>
-  );
 
 
 
@@ -2335,14 +3054,31 @@ export function WebLandingPage({
       <section id="section-events" className="py-20 sm:py-24">
         <div className="max-w-[1200px] mx-auto px-6 sm:px-8 xl:px-10">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-center">
-            <div className="lg:col-span-7 order-2 lg:order-1 flex justify-center">
-              <AppScreenFrame
-                idSuffix="events"
-                activeTab="events"
-                onTabClick={handleScreenNav}
-              >
-                {renderEventsScreenContent()}
-              </AppScreenFrame>
+            <div className="lg:col-span-7 order-2 lg:order-1">
+              <div className="relative mx-auto max-w-[600px] pt-2 pb-4 sm:pb-24">
+                {/* Back Events app screen shifted slightly right so Weekend Highlights overlaps cleanly in the lower-left corner */}
+                <div className="relative z-10 sm:translate-x-16 lg:translate-x-20">
+                  <motion.div
+                    initial={{ opacity: 0, y: 28 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true, amount: 0.2 }}
+                    transition={{ duration: 0.7, ease: APPLE_EASE }}
+                  >
+                    <AppScreenFrame
+                      idSuffix="events"
+                      activeTab="events"
+                      onTabClick={handleScreenNav}
+                    >
+                      {renderEventsScreenContent()}
+                    </AppScreenFrame>
+                  </motion.div>
+                </div>
+
+                {/* Overlaid rotating Weekend Highlights carousel tucked in the lower-left corner (non-clickable) */}
+                <div className="relative z-20 -mt-12 mr-auto sm:mt-0 sm:absolute sm:left-0 sm:bottom-0 w-full max-w-[324px] sm:w-[358px] sm:max-w-none pointer-events-none select-none">
+                  <AnimatedEventsWeekendCarousel />
+                </div>
+              </div>
             </div>
 
             <div className="lg:col-span-5 order-1 lg:order-2 space-y-7">
@@ -2640,21 +3376,9 @@ export function WebLandingPage({
       <section id="section-stuff" className="py-20 sm:py-24">
         <div className="max-w-[1200px] mx-auto px-6 sm:px-8 xl:px-10">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-center">
-            <motion.div
-              initial={{ opacity: 0, y: 36, scale: 0.97 }}
-              whileInView={{ opacity: 1, y: 0, scale: 1 }}
-              viewport={{ once: true, amount: 0.25 }}
-              transition={{ duration: 0.75, ease: APPLE_EASE }}
-              className="lg:col-span-7 order-2 lg:order-1 flex justify-center"
-            >
-              <AppScreenFrame
-                idSuffix="stuff"
-                activeTab="marketplace"
-                onTabClick={handleScreenNav}
-              >
-                {renderStuffScreenContent()}
-              </AppScreenFrame>
-            </motion.div>
+            <div className="lg:col-span-7 order-2 lg:order-1">
+              <AnimatedMarketplaceChatShowcase />
+            </div>
 
             <div className="lg:col-span-5 order-1 lg:order-2 space-y-7">
               <div className="space-y-3.5">
