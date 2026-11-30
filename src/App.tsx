@@ -27364,172 +27364,146 @@ function LegalPageView({ docKey, onBack }: { docKey: string, onBack: () => void 
 
 function SEOFooter({ onNavigate, onReturnToWebsite }: { onNavigate: (view: View) => void, onReturnToWebsite?: () => void }) {
   return (
-    <footer className="hidden lg:block bg-[#E9ECFF] text-[#0A0F2C] py-16 px-6 lg:px-8 border-t border-[#0A0F2C]/5 mt-20 mb-0">
-      <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-4 gap-12">
-        <div className="space-y-6 col-span-1 lg:col-span-1 flex flex-col items-center text-center">
-          <Logo />
-          <p className="text-[13px] leading-relaxed max-w-xs text-[#0A0F2C]/70 font-medium">
-            MyCityUnlocked is a local discovery platform helping international residents find trusted recommendations, local events, and practical guides in the city.
-          </p>
-          <div className="flex gap-4 pt-2 justify-center">
-            <a 
-              href="https://www.instagram.com/mycityunlocked" 
-              target="_blank" 
-              rel="noopener noreferrer"
-              className="w-9 h-9 rounded-full bg-[#0A0F2C]/10 flex items-center justify-center hover:bg-[#0A0F2C]/20 transition-all cursor-pointer"
-            >
-              <Instagram className="w-4 h-4" />
-            </a>
-            <a 
-              href="mailto:hello@mycityunlocked.app"
-              className="w-9 h-9 rounded-full bg-[#0A0F2C]/10 flex items-center justify-center hover:bg-[#0A0F2C]/20 transition-all cursor-pointer"
-            >
-              <Mail className="w-4 h-4" />
-            </a>
+    <footer
+      style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 48px)' }}
+      className="hidden lg:block bg-[#E9ECFF] text-brand-navy border-t border-brand-navy/5 pt-14 mt-16 mb-0"
+    >
+      <div className="max-w-[1200px] mx-auto px-6 sm:px-8 xl:px-10">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-10 pb-12 border-b border-brand-navy/10">
+          <div className="sm:col-span-2 lg:col-span-4 space-y-4">
+            <Logo className="items-start" />
+            <p className="text-sm text-brand-navy/70 leading-relaxed max-w-xs">
+              Trusted local pros, events, guides, and community essentials for international residents.
+            </p>
+            <div className="flex items-center gap-3 pt-1">
+              <a
+                href="https://www.instagram.com/mycityunlocked"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="MyCityUnlocked on Instagram"
+                className="w-9 h-9 rounded-full bg-brand-navy/10 flex items-center justify-center text-brand-navy hover:bg-brand-navy/20 transition-colors"
+              >
+                <Instagram className="w-4 h-4" />
+              </a>
+              <a
+                href="mailto:hello@mycityunlocked.app"
+                aria-label="Email MyCityUnlocked"
+                className="w-9 h-9 rounded-full bg-brand-navy/10 flex items-center justify-center text-brand-navy hover:bg-brand-navy/20 transition-colors"
+              >
+                <Mail className="w-4 h-4" />
+              </a>
+            </div>
           </div>
-          <div className="pt-3 flex flex-col items-center gap-2">
-            <a 
-              href="https://apps.apple.com/es/app/mycityunlocked/id6780855463?l=en-GB"
-              target="_blank" 
-              rel="noopener noreferrer"
-              className="inline-block transition-transform hover:scale-105"
-            >
-              <img 
-                src="/app-store-vector.svg" 
-                alt="Download on the App Store" 
-                className="h-12 w-auto object-contain"
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none';
-                  const svgSibling = e.currentTarget.nextElementSibling as HTMLElement;
-                  if (svgSibling) svgSibling.style.display = 'flex';
-                }}
-              />
-              <div style={{ display: 'none' }} className="h-12 px-4 bg-black text-white rounded-lg flex items-center gap-2 border border-white/10 select-none shadow-md">
-                <svg viewBox="0 0 384 512" className="w-5 h-5 fill-white">
-                  <path d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-48.7-22.9-76.9-22.4-36.6.6-70.3 21.6-89.2 54-38.5 66.7-9.8 165.2 27.5 219 18 26 39.5 54.8 67.7 53.8 27.1-1 37.5-17.5 70.3-17.5 32.7 0 42.1 17.5 70.3 17 28.7-.5 47.7-26 65.5-52 20.7-30.2 29.2-59.4 29.7-61-.7-.3-57-21.9-57.5-86.8zM286.7 82.3c15.3-18.5 25.6-44.2 22.8-69.8-22 1-48.6 14.8-64.4 33.3-13.8 16-25.9 42-23 67.2 24.3 1.9 49.3-12.2 64.6-30.7z" />
-                </svg>
-                <div className="flex flex-col items-start leading-none text-left">
-                  <span className="text-[8px] font-normal tracking-wide uppercase">Download on the</span>
-                  <span className="text-sm font-semibold tracking-tight">App Store</span>
-                </div>
-              </div>
-            </a>
 
-            <a 
-              href="https://play.google.com/store/apps/details?id=app.mycityunlocked.twa"
-              target="_blank" 
-              rel="noopener noreferrer"
-              className="inline-block transition-transform hover:scale-105"
-            >
-              <img 
-                src="/google-play-vector.svg" 
-                alt="GET IT ON Google Play" 
-                className="h-12 w-auto object-contain"
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none';
-                  const svgSibling = e.currentTarget.nextElementSibling as HTMLElement;
-                  if (svgSibling) svgSibling.style.display = 'flex';
-                }}
-              />
-              <div style={{ display: 'none' }} className="h-12 px-4 bg-black text-white rounded-lg flex items-center gap-2 border border-slate-700 select-none shadow-md">
-                <svg viewBox="0 0 24 24" className="w-5 h-5 flex-shrink-0">
-                  <path fill="#4285F4" d="M3.609 1.814C3.224 2.23 3 2.807 3 3.43v17.14c0 .623.224 1.2.609 1.616l.084.084 9.613-9.613v-.228L3.693 1.73l-.084.084z"/>
-                  <path fill="#34A853" d="M16.482 15.17l-3.176-3.17-9.697 9.697c.473.475 1.22.545 1.954.133l10.919-6.66z"/>
-                  <path fill="#EA4335" d="M16.482 8.83L5.563 2.17C4.829 1.758 4.082 1.828 3.609 2.303l9.697 9.697 3.176-3.17z"/>
-                  <path fill="#FBBC05" d="M16.482 12l3.41-1.968c.84-.484.84-1.275 0-1.759l-3.41-1.968v5.695z"/>
-                </svg>
-                <div className="flex flex-col items-start leading-none text-left">
-                  <span className="text-[8px] font-normal tracking-wide uppercase text-slate-300">GET IT ON</span>
-                  <span className="text-sm font-semibold tracking-tight text-white">Google Play</span>
-                </div>
-              </div>
-            </a>
-          </div>
-        </div>
-
-        <div>
-          <h4 className="text-[#0A0F2C] font-black mb-8 text-[10px] uppercase tracking-[0.2em]">Platform</h4>
-          <ul className="space-y-5 text-[12px] font-bold uppercase tracking-wider">
-            <li onClick={() => onNavigate('explore')} className="hover:opacity-60 transition-colors cursor-pointer flex items-center gap-3">
-               <ChevronRight className="w-3 h-3" />
-               Find a Professional
-            </li>
-            <li onClick={() => onNavigate('events')} className="hover:opacity-60 transition-colors cursor-pointer flex items-center gap-3">
-               <ChevronRight className="w-3 h-3" />
-               Local Events
-            </li>
-            <li onClick={() => onNavigate('guides')} className="hover:opacity-60 transition-colors cursor-pointer flex items-center gap-3">
-               <ChevronRight className="w-3 h-3" />
-               Guides
-            </li>
-            <li onClick={() => onNavigate('marketplace')} className="hover:opacity-60 transition-colors cursor-pointer flex items-center gap-3">
-               <ChevronRight className="w-3 h-3" />
-               Stuff
-            </li>
-            <li onClick={() => onNavigate('feedback')} className="hover:opacity-60 transition-colors cursor-pointer flex items-center gap-3">
-               <ChevronRight className="w-3 h-3" />
-               Feedback
-            </li>
-            {onReturnToWebsite && (
-              <li onClick={onReturnToWebsite} className="hover:opacity-60 transition-colors cursor-pointer flex items-center gap-3 text-brand-blue">
-                 <ChevronRight className="w-3 h-3" />
-                 Presentation Website
+          <div className="lg:col-span-3 space-y-3">
+            <h4 className="text-xs font-bold text-brand-navy">Platform</h4>
+            <ul className="space-y-2.5 text-sm text-brand-navy/75">
+              {onReturnToWebsite && (
+                <li>
+                  <button
+                    type="button"
+                    onClick={onReturnToWebsite}
+                    className="hover:text-brand-blue transition-colors cursor-pointer font-semibold text-brand-navy"
+                  >
+                    Presentation Website
+                  </button>
+                </li>
+              )}
+              <li>
+                <button type="button" onClick={() => onNavigate('explore')} className="hover:text-brand-blue transition-colors cursor-pointer">
+                  Find Pros
+                </button>
               </li>
-            )}
-          </ul>
+              <li>
+                <button type="button" onClick={() => onNavigate('events')} className="hover:text-brand-blue transition-colors cursor-pointer">
+                  Events
+                </button>
+              </li>
+              <li>
+                <button type="button" onClick={() => onNavigate('guides')} className="hover:text-brand-blue transition-colors cursor-pointer">
+                  Guides
+                </button>
+              </li>
+              <li>
+                <button type="button" onClick={() => onNavigate('marketplace')} className="hover:text-brand-blue transition-colors cursor-pointer">
+                  Stuff
+                </button>
+              </li>
+              <li>
+                <button type="button" onClick={() => onNavigate('feedback')} className="hover:text-brand-blue transition-colors cursor-pointer">
+                  Feedback
+                </button>
+              </li>
+            </ul>
+          </div>
+
+          <div className="lg:col-span-3 space-y-3">
+            <h4 className="text-xs font-bold text-brand-navy">Legal</h4>
+            <ul className="space-y-2.5 text-sm text-brand-navy/75">
+              <li>
+                <button type="button" onClick={() => onNavigate('privacy-policy')} className="hover:text-brand-blue transition-colors cursor-pointer">
+                  Privacy Policy
+                </button>
+              </li>
+              <li>
+                <button type="button" onClick={() => onNavigate('community-guidelines')} className="hover:text-brand-blue transition-colors cursor-pointer">
+                  Community Guidelines
+                </button>
+              </li>
+              <li>
+                <button type="button" onClick={() => onNavigate('user-terms')} className="hover:text-brand-blue transition-colors cursor-pointer">
+                  User Terms
+                </button>
+              </li>
+              <li>
+                <button type="button" onClick={() => onNavigate('provider-terms')} className="hover:text-brand-blue transition-colors cursor-pointer">
+                  Provider Terms
+                </button>
+              </li>
+              <li>
+                <button type="button" onClick={() => onNavigate('cookie-policy')} className="hover:text-brand-blue transition-colors cursor-pointer">
+                  Cookie Policy
+                </button>
+              </li>
+            </ul>
+          </div>
+
+          <div className="lg:col-span-2 space-y-3">
+            <h4 className="text-xs font-bold text-brand-navy">Get the App</h4>
+            <ul className="space-y-2.5 text-sm text-brand-navy/75">
+              <li>
+                <a
+                  href="https://apps.apple.com/es/app/mycityunlocked/id6780855463?l=en-GB"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-brand-blue transition-colors"
+                >
+                  App Store
+                </a>
+              </li>
+              <li>
+                <a
+                  href="https://play.google.com/store/apps/details?id=app.mycityunlocked.twa"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-brand-blue transition-colors"
+                >
+                  Google Play
+                </a>
+              </li>
+              <li>
+                <a href="mailto:hello@mycityunlocked.app" className="hover:text-brand-blue transition-colors">
+                  Contact
+                </a>
+              </li>
+            </ul>
+          </div>
         </div>
 
-        <div>
-           <h4 className="text-[#0A0F2C] font-black mb-8 text-[10px] uppercase tracking-[0.2em]">Legal</h4>
-           <ul className="space-y-5 text-[12px] font-bold uppercase tracking-wider">
-             <li onClick={() => onNavigate('privacy-policy')} className="hover:opacity-60 transition-colors cursor-pointer flex items-center gap-3">
-                <ChevronRight className="w-3 h-3" />
-                Privacy Policy
-             </li>
-             <li onClick={() => onNavigate('community-guidelines')} className="hover:opacity-60 transition-colors cursor-pointer flex items-center gap-3">
-                <ChevronRight className="w-3 h-3" />
-                Community Guidelines
-             </li>
-             <li onClick={() => onNavigate('user-terms')} className="hover:opacity-60 transition-colors cursor-pointer flex items-center gap-3">
-                <ChevronRight className="w-3 h-3" />
-                User Terms & Conditions
-             </li>
-             <li onClick={() => onNavigate('provider-terms')} className="hover:opacity-60 transition-colors cursor-pointer flex items-center gap-3">
-                <ChevronRight className="w-3 h-3" />
-                Provider Terms & Conditions
-             </li>
-             <li onClick={() => onNavigate('cookie-policy')} className="hover:opacity-60 transition-colors cursor-pointer flex items-center gap-3">
-                <ChevronRight className="w-3 h-3" />
-                Cookie Policy
-             </li>
-           </ul>
+        <div className="pt-7 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-brand-navy/60">
+          <p>&copy; {new Date().getFullYear()} MyCityUnlocked. All rights reserved.</p>
+          <p>Made for international communities ❤️</p>
         </div>
-
-        <div>
-          <h4 className="text-[#0A0F2C] font-black mb-8 text-[10px] uppercase tracking-[0.2em]">Community</h4>
-          <ul className="space-y-5 text-[12px] font-bold uppercase tracking-wider text-[#0A0F2C]/50">
-             <li className="flex items-center gap-3 grayscale opacity-60 italic cursor-not-allowed">
-                <ChevronRight className="w-3 h-3" />
-                Expert Program
-             </li>
-             <li className="flex items-center gap-3 grayscale opacity-60 italic cursor-not-allowed">
-                <ChevronRight className="w-3 h-3" />
-                Ambassadors
-             </li>
-             <li className="flex items-center gap-3 grayscale opacity-60 italic cursor-not-allowed">
-                <ChevronRight className="w-3 h-3" />
-                Partnerships
-             </li>
-
-          </ul>
-        </div>
-      </div>
-      
-      <div className="max-w-7xl mx-auto mt-20 pt-10 border-t border-[#0A0F2C]/10 flex flex-col lg:flex-row justify-between items-center gap-6 text-[10px] font-bold uppercase tracking-[0.2em] text-[#0A0F2C]/60">
-        <p>© {new Date().getFullYear()} MYCITYUNLOCKED. ALL RIGHTS RESERVED.</p>
-        <p className="flex items-center gap-2 group">
-          Made with <Heart className="w-3.5 h-3.5 text-[#0A0F2C] fill-[#0A0F2C] transition-transform group-hover:scale-125" /> for the Community
-        </p>
       </div>
     </footer>
   );
