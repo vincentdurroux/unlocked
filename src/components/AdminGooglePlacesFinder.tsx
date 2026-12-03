@@ -22,6 +22,10 @@ import {
   Info,
   Sparkles,
   Tag,
+  Compass,
+  Square as StopSquare,
+  Layers,
+  Filter,
 } from 'lucide-react';
 import { Map as GoogleMap, AdvancedMarker, Pin, useMap, useMapsLibrary } from '@vis.gl/react-google-maps';
 import { proService } from '../services/proService';
@@ -35,6 +39,10 @@ export interface ExistingProLite {
   website?: string;
   location?: string;
   profession?: string;
+  categories?: string[];
+  lat?: number;
+  lng?: number;
+  coordinates?: { lat: number; lng: number };
   is_recommended?: boolean;
 }
 
@@ -54,6 +62,9 @@ interface GooglePlaceCandidate {
   businessStatus: string;
   liveRating: number | null;
   liveRatingCount: number;
+  discoveredCategory?: string;
+  isNewCategory?: boolean;
+  distanceKm?: number | null;
 }
 
 interface PlaceDraftOverride {
@@ -236,6 +247,44 @@ const QUICK_PROFESSION_PRESETS = [
   { label: 'Veterinarian', query: 'clinica veterinaria vet', category: 'Veterinarian' },
 ];
 
+// Curated high-demand local & expat categories used in General Discovery to expand beyond existing directory categories
+const DISCOVERY_EXPANSION_CATEGORIES: Array<{ category: string; query: string; aliases: string[] }> = [
+  { category: 'Osteopath', query: 'osteopath osteopata', aliases: ['osteopath', 'osteopathy', 'osteopathe', 'osteopata'] },
+  { category: 'Chiropractor', query: 'chiropractor quiropractico', aliases: ['chiropractor', 'chiropractic', 'quiropractico'] },
+  { category: 'Optician / Optometrist', query: 'optician optica optometrist', aliases: ['optician', 'optometrist', 'optica', 'ophthalmologist'] },
+  { category: 'Dermatologist', query: 'dermatologist dermatologo', aliases: ['dermatologist', 'dermatology', 'dermatologo'] },
+  { category: 'Pediatrician', query: 'pediatrician pediatra', aliases: ['pediatrician', 'pediatrics', 'pediatra'] },
+  { category: 'Nutritionist', query: 'nutritionist dietitian nutricionista', aliases: ['nutritionist', 'dietitian', 'nutricionista'] },
+  { category: 'Speech Therapist', query: 'speech therapist logopeda', aliases: ['speech therapist', 'logopeda', 'orthophoniste'] },
+  { category: 'Veterinarian', query: 'clinica veterinaria veterinarian', aliases: ['veterinarian', 'vet', 'veterinaire', 'veterinario'] },
+  { category: 'Locksmith', query: 'cerrajero locksmith 24h', aliases: ['locksmith', 'cerrajero', 'serrurier'] },
+  { category: 'Air Conditioning & HVAC', query: 'air conditioning repair aire acondicionado', aliases: ['hvac', 'air conditioning', 'aire acondicionado', 'climatisation'] },
+  { category: 'Handyman & Home Repair', query: 'handyman home repair manitas reformas', aliases: ['handyman', 'manitas', 'home repair', 'bricolage'] },
+  { category: 'Moving & Relocation', query: 'moving company mudanzas relocation', aliases: ['moving', 'mover', 'mudanzas', 'relocation', 'demenagement'] },
+  { category: 'House Cleaning', query: 'cleaning service empresa de limpieza', aliases: ['cleaning', 'cleaner', 'limpieza', 'menage'] },
+  { category: 'Notary', query: 'notaria notary public', aliases: ['notary', 'notaria', 'notaire'] },
+  { category: 'Insurance Broker', query: 'insurance broker correduria de seguros', aliases: ['insurance', 'seguros', 'assurance'] },
+  { category: 'Architect', query: 'architect estudio de arquitectura', aliases: ['architect', 'arquitecto', 'architecte'] },
+  { category: 'Bike Shop & Repair', query: 'bicycle repair bike shop tienda bicicletas', aliases: ['bike', 'bicycle', 'bicicleta', 'velo'] },
+  { category: 'Language School', query: 'spanish language school academia de idiomas', aliases: ['language school', 'spanish school', 'academia de idiomas', 'language tutor'] },
+  { category: 'Coworking Space', query: 'coworking space', aliases: ['coworking'] },
+  { category: 'Pet Grooming & Boarding', query: 'dog grooming peluqueria canina pet boarding', aliases: ['pet grooming', 'dog grooming', 'peluqueria canina', 'pet sitter'] },
+  { category: 'Tailor & Alterations', query: 'tailor alterations arreglos de ropa', aliases: ['tailor', 'alterations', 'arreglos de ropa', 'couturier'] },
+  { category: 'IT & Computer Repair', query: 'computer repair reparacion ordenadores', aliases: ['computer repair', 'it support', 'reparacion ordenadores', 'informatique'] },
+  { category: 'App & Web Developer', query: 'web app development agency software developer', aliases: ['web developer', 'app developer', 'software developer', 'web design'] },
+  { category: 'Photographer', query: 'professional photographer fotografo', aliases: ['photographer', 'photography', 'fotografo', 'photographe'] },
+  { category: 'Driving School', query: 'driving school autoescuela', aliases: ['driving school', 'autoescuela', 'auto ecole'] },
+  { category: 'Self Storage', query: 'self storage trasteros', aliases: ['storage', 'self storage', 'trasteros', 'garde meuble'] },
+  { category: 'Massage Therapist', query: 'therapeutic massage quiromasaje', aliases: ['massage', 'masajista', 'quiromasaje', 'masseur'] },
+  { category: 'Podiatrist', query: 'podiatrist podologo', aliases: ['podiatrist', 'podologo', 'podologue'] },
+];
+
+interface DiscoveryScanTarget {
+  category: string;
+  query: string;
+  isNewCategory: boolean;
+}
+
 const QUICK_LANGUAGES = ['Spanish', 'English', 'French', 'German', 'Italian', 'Portuguese', 'Dutch'];
 
 const GOOGLE_MAPS_KEY =
@@ -248,6 +297,47 @@ function normalizeText(value?: string | null): string {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]/g, '');
+}
+
+function getDistanceKmBetween(
+  a: { lat: number; lng: number },
+  b: { lat: number; lng: number }
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const sinDLat = Math.sin(dLat / 2);
+  const sinDLng = Math.sin(dLng / 2);
+  const h =
+    sinDLat * sinDLat +
+    Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * sinDLng * sinDLng;
+  return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
+
+function computeBayesianQualityScore(rating: number | null, reviewCount: number): number {
+  if (typeof rating !== 'number' || !Number.isFinite(rating) || reviewCount <= 0) return 3.2;
+  const PRIOR_WEIGHT = 15;
+  const PRIOR_MEAN = 4.2;
+  return (
+    (reviewCount / (reviewCount + PRIOR_WEIGHT)) * rating +
+    (PRIOR_WEIGHT / (reviewCount + PRIOR_WEIGHT)) * PRIOR_MEAN
+  );
+}
+
+function buildSearchQueryForCategory(categoryName: string): string {
+  const norm = normalizeText(categoryName);
+  const presetMatch = QUICK_PROFESSION_PRESETS.find(
+    (p) => normalizeText(p.category) === norm || normalizeText(p.label) === norm
+  );
+  if (presetMatch) return presetMatch.query;
+  const expansionMatch = DISCOVERY_EXPANSION_CATEGORIES.find(
+    (e) =>
+      normalizeText(e.category) === norm ||
+      e.aliases.some((a) => normalizeText(a) === norm)
+  );
+  if (expansionMatch) return expansionMatch.query;
+  return categoryName.replace(/[\/&]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 function normalizePhoneDigits(phone?: string | null): string {
@@ -408,13 +498,35 @@ export const AdminGooglePlacesFinder: React.FC<AdminGooglePlacesFinderProps> = (
   onStatusMessage,
 }) => {
   const placesLib = useMapsLibrary('places');
+  const [searchMode, setSearchMode] = useState<'general' | 'targeted'>('general');
   const [query, setQuery] = useState('');
   const [selectedZoneId, setSelectedZoneId] = useState<string>('valencia_metro');
   const [radiusMeters, setRadiusMeters] = useState<number>(25000);
   const [searchLanguage, setSearchLanguage] = useState<'en' | 'es' | 'fr'>('en');
-  const [minRating, setMinRating] = useState<string>('');
+  const [minRating, setMinRating] = useState<string>('4');
   const [defaultBatchCategory, setDefaultBatchCategory] = useState<string>('');
-  const [hideDuplicates, setHideDuplicates] = useState<boolean>(false);
+  const [hideDuplicates, setHideDuplicates] = useState<boolean>(true);
+
+  // General Discovery states
+  const [discoveryScope, setDiscoveryScope] = useState<'both' | 'existing' | 'new'>('both');
+  const [maxPerCategory, setMaxPerCategory] = useState<number>(5);
+  const [scanProgress, setScanProgress] = useState<{
+    done: number;
+    total: number;
+    currentCategory: string;
+    newFound: number;
+    duplicatesSkipped: number;
+  } | null>(null);
+  const [activeResultCategory, setActiveResultCategory] = useState<string>('All');
+  const [showDiscoveryCategoriesPreview, setShowDiscoveryCategoriesPreview] = useState<boolean>(false);
+  const [generalScanSummary, setGeneralScanSummary] = useState<{
+    scannedCategories: number;
+    existingCategoriesScanned: number;
+    newCategoriesScanned: number;
+    duplicatesSkipped: number;
+    radiusKm: number;
+  } | null>(null);
+  const generalScanCancelRef = useRef<boolean>(false);
 
   const [results, setResults] = useState<GooglePlaceCandidate[]>([]);
   const [nextPageToken, setNextPageToken] = useState<string | null>(null);
@@ -442,11 +554,76 @@ export const AdminGooglePlacesFinder: React.FC<AdminGooglePlacesFinderProps> = (
     [selectedZoneId]
   );
 
-  // Build fast lookup sets for duplicate detection against existing directory professionals
+  // Build the combined list of discovery targets:
+  // 1) All categories currently in the user's directory
+  // 2) Curated high-demand categories that do NOT exist in the directory yet
+  const discoveryTargets = useMemo(() => {
+    const cleanExistingCats = Array.from(
+      new Set(
+        existingCategories
+          .map((c) => String(c || '').trim())
+          .filter((c) => c.length >= 2 && c.toLowerCase() !== 'all' && c.toLowerCase() !== 'other')
+      )
+    );
+
+    const existingNormSet = new Set(cleanExistingCats.map((c) => normalizeText(c)));
+    const existingLowerList = cleanExistingCats.map((c) => c.toLowerCase());
+
+    const existingTargets: DiscoveryScanTarget[] = cleanExistingCats.map((cat) => ({
+      category: cat,
+      query: buildSearchQueryForCategory(cat),
+      isNewCategory: false,
+    }));
+
+    const newTargets: DiscoveryScanTarget[] = DISCOVERY_EXPANSION_CATEGORIES.filter((exp) => {
+      const normCat = normalizeText(exp.category);
+      if (existingNormSet.has(normCat)) return false;
+      return !exp.aliases.some((alias) => {
+        const normAlias = normalizeText(alias);
+        if (existingNormSet.has(normAlias)) return true;
+        return existingLowerList.some(
+          (ec) => ec.includes(alias.toLowerCase()) || alias.toLowerCase().includes(ec)
+        );
+      });
+    }).map((exp) => ({
+      category: exp.category,
+      query: exp.query,
+      isNewCategory: true,
+    }));
+
+    return {
+      existingTargets,
+      newTargets,
+      allTargets: [...existingTargets, ...newTargets],
+    };
+  }, [existingCategories]);
+
+  const activeDiscoveryPlan = useMemo(() => {
+    if (discoveryScope === 'existing') return discoveryTargets.existingTargets;
+    if (discoveryScope === 'new') return discoveryTargets.newTargets;
+    // Balanced interleave so both existing directory categories and new missing categories are discovered together
+    const merged: DiscoveryScanTarget[] = [];
+    const maxLen = Math.max(
+      discoveryTargets.existingTargets.length,
+      discoveryTargets.newTargets.length
+    );
+    for (let i = 0; i < maxLen; i++) {
+      if (i < discoveryTargets.existingTargets.length) {
+        merged.push(discoveryTargets.existingTargets[i]);
+      }
+      if (i < discoveryTargets.newTargets.length) {
+        merged.push(discoveryTargets.newTargets[i]);
+      }
+    }
+    return merged;
+  }, [discoveryScope, discoveryTargets]);
+
+  // Build fast lookup sets + coordinate list for strict duplicate detection against existing directory professionals
   const existingIndex = useMemo(() => {
     const names: Record<string, ExistingProLite> = {};
     const phones: Record<string, ExistingProLite> = {};
     const hosts: Record<string, ExistingProLite> = {};
+    const geoPros: Array<{ lat: number; lng: number; normName: string; pro: ExistingProLite }> = [];
 
     existingPros.forEach((pro) => {
       const n1 = normalizeText(pro.name);
@@ -459,9 +636,25 @@ export const AdminGooglePlacesFinder: React.FC<AdminGooglePlacesFinderProps> = (
 
       const h = normalizeWebsiteHost(pro.website);
       if (h) hosts[h] = pro;
+
+      const lat =
+        typeof pro.coordinates?.lat === 'number'
+          ? pro.coordinates.lat
+          : typeof pro.lat === 'number'
+          ? pro.lat
+          : null;
+      const lng =
+        typeof pro.coordinates?.lng === 'number'
+          ? pro.coordinates.lng
+          : typeof pro.lng === 'number'
+          ? pro.lng
+          : null;
+      if (lat !== null && lng !== null && (lat !== 0 || lng !== 0) && (n1.length >= 3 || n2.length >= 3)) {
+        geoPros.push({ lat, lng, normName: n1 || n2, pro });
+      }
     });
 
-    return { names, phones, hosts };
+    return { names, phones, hosts, geoPros };
   }, [existingPros]);
 
   const getDuplicateMatch = useCallback(
@@ -485,6 +678,35 @@ export const AdminGooglePlacesFinder: React.FC<AdminGooglePlacesFinderProps> = (
       if (normHost && existingIndex.hosts[normHost]) {
         return { isDuplicate: true, reason: 'Matching website in directory' };
       }
+      // Proximity + partial name duplicate check (within 150m + overlapping business name)
+      if (
+        normName.length >= 4 &&
+        typeof place.lat === 'number' &&
+        typeof place.lng === 'number'
+      ) {
+        const nearbyMatch = existingIndex.geoPros.find((gp) => {
+          const distKm = getDistanceKmBetween(
+            { lat: place.lat as number, lng: place.lng as number },
+            { lat: gp.lat, lng: gp.lng }
+          );
+          if (distKm > 0.15) return false;
+          return (
+            gp.normName.includes(normName) ||
+            normName.includes(gp.normName) ||
+            (gp.normName.length >= 6 &&
+              normName.length >= 6 &&
+              gp.normName.slice(0, 6) === normName.slice(0, 6))
+          );
+        });
+        if (nearbyMatch) {
+          return {
+            isDuplicate: true,
+            reason: nearbyMatch.pro.is_recommended
+              ? 'Same location & name in Recommended Pros'
+              : 'Same location & name in Google Pros',
+          };
+        }
+      }
       return { isDuplicate: false };
     },
     [existingIndex, importedIds]
@@ -494,15 +716,13 @@ export const AdminGooglePlacesFinder: React.FC<AdminGooglePlacesFinderProps> = (
     (place: GooglePlaceCandidate): PlaceDraftOverride => {
       const existing = draftOverrides[place.placeId];
       if (existing) return existing;
-      const inferredCategory = inferCategoryFromPlace(
-        place,
-        defaultBatchCategory,
-        existingCategories
-      );
+      const inferredCategory =
+        place.discoveredCategory?.trim() ||
+        inferCategoryFromPlace(place, defaultBatchCategory, existingCategories);
       const cityShort = selectedZone.label.split('(')[0].trim();
       return {
         category: inferredCategory,
-        languages: inferInitialLanguages(query, place.name),
+        languages: inferInitialLanguages(query || place.discoveredCategory || '', place.name),
         description: `${inferredCategory} serving ${cityShort}.`,
       };
     },
@@ -527,38 +747,29 @@ export const AdminGooglePlacesFinder: React.FC<AdminGooglePlacesFinderProps> = (
     }
   };
 
-  const executeSearch = async (options?: {
-    overrideQuery?: string;
-    overrideCategory?: string;
-    appendPageToken?: string;
-  }) => {
-    const activeQuery = (options?.overrideQuery ?? query).trim();
-    if (!activeQuery || activeQuery.length < 2) {
-      setSearchError('Enter a profession or keyword (e.g. physiotherapist, plumber, dentist).');
-      return;
-    }
-
-    const isPagination = Boolean(options?.appendPageToken);
-    if (isPagination) {
-      setIsLoadingMore(true);
-    } else {
-      setIsSearching(true);
-      setSearchError(null);
-      setSelectedIds({});
-      setFocusedPlaceId(null);
-    }
-
-    try {
+  // Low-level single-query Places API (New) fetcher shared by Targeted Search and General Discovery
+  const fetchPlacesForQuery = useCallback(
+    async (
+      activeQuery: string,
+      maxCount = 20
+    ): Promise<{ places: GooglePlaceCandidate[]; quotaExceeded?: boolean; error?: string }> => {
       const textQuery =
         selectedZone.queryHint &&
         !activeQuery.toLowerCase().includes(selectedZone.queryHint.toLowerCase())
           ? `${activeQuery} ${selectedZone.queryHint}`
           : activeQuery;
 
+      const activePlacesLib =
+        placesLib?.Place?.searchByText
+          ? placesLib
+          : (window as any)?.google?.maps?.places?.Place?.searchByText
+          ? (window as any).google.maps.places
+          : null;
+
       // Primary path: Official Maps JavaScript API Places API (New) Place.searchByText()
       // Works seamlessly with HTTP-referrer-restricted browser keys & AI Studio Demo Keys without CORS issues.
       // Docs: https://developers.google.com/maps/documentation/javascript/place-search?utm_campaign=gmp_mcp_codeassist_v1_aistudio
-      if (!isPagination && placesLib?.Place?.searchByText) {
+      if (activePlacesLib?.Place?.searchByText) {
         try {
           const jsRequest: google.maps.places.SearchByTextRequest = {
             textQuery,
@@ -584,38 +795,45 @@ export const AdminGooglePlacesFinder: React.FC<AdminGooglePlacesFinderProps> = (
             },
             language: searchLanguage,
             region: 'es',
-            maxResultCount: 20,
+            maxResultCount: Math.min(20, Math.max(1, maxCount)),
             ...(minRating ? { minRating: Number(minRating) } : {}),
           };
 
-          const response = await placesLib.Place.searchByText(jsRequest);
+          const response = await activePlacesLib.Place.searchByText(jsRequest);
           const rawPlaces = Array.isArray(response?.places) ? response.places : [];
 
           const mappedPlaces: GooglePlaceCandidate[] = rawPlaces
             .filter(
-              (p) =>
+              (p: any) =>
                 p &&
                 p.businessStatus !== 'CLOSED_PERMANENTLY' &&
+                p.businessStatus !== 'CLOSED_TEMPORARILY' &&
                 Boolean(p.displayName)
             )
-            .map((p) => {
+            .map((p: any) => {
               const loc = p.location;
               const lat =
                 typeof loc?.lat === 'function'
                   ? loc.lat()
-                  : typeof (loc as any)?.lat === 'number'
-                  ? (loc as any).lat
+                  : typeof loc?.lat === 'number'
+                  ? loc.lat
                   : null;
               const lng =
                 typeof loc?.lng === 'function'
                   ? loc.lng()
-                  : typeof (loc as any)?.lng === 'number'
-                  ? (loc as any).lng
+                  : typeof loc?.lng === 'number'
+                  ? loc.lng
+                  : null;
+              const distanceKm =
+                lat !== null && lng !== null
+                  ? Number(getDistanceKmBetween(selectedZone.center, { lat, lng }).toFixed(1))
                   : null;
 
               return {
                 placeId: String(p.id || `${p.displayName}-${lat}-${lng}`),
-                name: String(p.displayName || '').trim(),
+                name: String(
+                  typeof p.displayName === 'string' ? p.displayName : p.displayName?.text || ''
+                ).trim(),
                 formattedAddress: String(p.formattedAddress || '').trim(),
                 shortAddress: String(p.formattedAddress || '').trim(),
                 lat,
@@ -624,40 +842,284 @@ export const AdminGooglePlacesFinder: React.FC<AdminGooglePlacesFinderProps> = (
                 website: String(p.websiteURI || '').trim(),
                 googleMapsUri: String(p.googleMapsURI || '').trim(),
                 primaryType: String(p.primaryType || '').trim(),
-                primaryTypeLabel: String(p.primaryTypeDisplayName || '').trim(),
+                primaryTypeLabel: String(
+                  typeof p.primaryTypeDisplayName === 'string'
+                    ? p.primaryTypeDisplayName
+                    : p.primaryTypeDisplayName?.text || ''
+                ).trim(),
                 types: Array.isArray(p.types) ? p.types : [],
                 businessStatus: String(p.businessStatus || 'OPERATIONAL'),
                 liveRating: typeof p.rating === 'number' ? p.rating : null,
                 liveRatingCount: typeof p.userRatingCount === 'number' ? p.userRatingCount : 0,
+                distanceKm,
               };
             });
 
-          setResults(mappedPlaces);
-          setDraftOverrides({});
-          setNextPageToken(null);
-          if (options?.overrideCategory !== undefined) {
-            setDefaultBatchCategory(options.overrideCategory);
-          }
-          setHasSearched(true);
-          return;
+          return { places: mappedPlaces };
         } catch (sdkErr: any) {
           const sdkMsg = String(sdkErr?.message || sdkErr || '');
           const isQuotaErr =
             /RESOURCE_EXHAUSTED|OVER_QUERY_LIMIT|QuotaExceeded|OverQuota|429/i.test(sdkMsg);
           if (isQuotaErr) {
             window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
-            setSearchError(
-              'Google Maps Platform quota reached for today. Please check the banner above for instructions.'
-            );
-            return;
+            return {
+              places: [],
+              quotaExceeded: true,
+              error:
+                'Google Maps Platform quota reached for today. Please check the banner above for instructions.',
+            };
           }
-          // Fall through to server proxy if JS SDK call fails for non-quota reasons
           console.warn('[AdminGooglePlacesFinder] JS Place.searchByText fallback to server proxy:', sdkMsg);
         }
       }
 
-      // Secondary / pagination path: Server-side Places API (New) REST proxy
-      const basePayload = isPagination && lastSearchPayload
+      // Secondary fallback path: Server-side Places API (New) REST proxy
+      const res = await fetch('/api/google-places/search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: activeQuery,
+          zoneQueryHint: selectedZone.queryHint,
+          center: selectedZone.center,
+          radiusMeters,
+          languageCode: searchLanguage,
+          minRating: minRating ? Number(minRating) : undefined,
+          pageSize: Math.min(20, Math.max(1, maxCount)),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+
+      if (
+        res.status === 429 ||
+        data?.quotaExceeded === true ||
+        data?.error?.status === 'RESOURCE_EXHAUSTED'
+      ) {
+        window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+        return {
+          places: [],
+          quotaExceeded: true,
+          error:
+            'Google Maps Platform quota reached for today. Please check the banner above for instructions.',
+        };
+      }
+
+      if (!res.ok) {
+        return {
+          places: [],
+          error:
+            typeof data?.error === 'string'
+              ? data.error
+              : `Search failed (HTTP ${res.status}).`,
+        };
+      }
+
+      const incoming: GooglePlaceCandidate[] = (Array.isArray(data?.places) ? data.places : []).map(
+        (p: GooglePlaceCandidate) => ({
+          ...p,
+          distanceKm:
+            typeof p.lat === 'number' && typeof p.lng === 'number'
+              ? Number(getDistanceKmBetween(selectedZone.center, { lat: p.lat, lng: p.lng }).toFixed(1))
+              : null,
+        })
+      );
+      return { places: incoming };
+    },
+    [placesLib, selectedZone, radiusMeters, searchLanguage, minRating]
+  );
+
+  // 1-Click General Multi-Category Discovery Scan:
+  // Scans both existing directory categories AND new categories not yet in the directory within the chosen radius,
+  // strictly filtering out duplicates with existing pros and across scanned categories.
+  const executeGeneralDiscovery = async () => {
+    const targets = activeDiscoveryPlan;
+    if (targets.length === 0) {
+      setSearchError('No categories available to scan.');
+      return;
+    }
+
+    generalScanCancelRef.current = false;
+    setIsSearching(true);
+    setSearchError(null);
+    setSelectedIds({});
+    setFocusedPlaceId(null);
+    setResults([]);
+    setDraftOverrides({});
+    setNextPageToken(null);
+    setActiveResultCategory('All');
+    setGeneralScanSummary(null);
+    setHasSearched(true);
+
+    const radiusKm = radiusMeters / 1000;
+    // Allow a small 10% buffer on radius so businesses right on the border aren't clipped harshly
+    const maxAllowedKm = radiusKm * 1.1;
+
+    const seenPlaceIds = new Set<string>();
+    const seenNormNames = new Set<string>();
+    const seenPhones = new Set<string>();
+    const seenHosts = new Set<string>();
+
+    const collectedPlaces: GooglePlaceCandidate[] = [];
+    let totalDuplicatesSkipped = 0;
+    let existingCatsScanned = 0;
+    let newCatsScanned = 0;
+
+    try {
+      for (let i = 0; i < targets.length; i++) {
+        if (generalScanCancelRef.current) break;
+
+        const target = targets[i];
+        setScanProgress({
+          done: i,
+          total: targets.length,
+          currentCategory: target.category,
+          newFound: collectedPlaces.length,
+          duplicatesSkipped: totalDuplicatesSkipped,
+        });
+
+        const fetchRes = await fetchPlacesForQuery(target.query, 15);
+        if (fetchRes.quotaExceeded) {
+          setSearchError(
+            fetchRes.error ||
+              'Google Maps Platform quota reached for today. Partial results collected so far are shown below.'
+          );
+          break;
+        }
+        if (fetchRes.error && collectedPlaces.length === 0 && i === 0) {
+          setSearchError(fetchRes.error);
+          break;
+        }
+
+        if (target.isNewCategory) newCatsScanned++;
+        else existingCatsScanned++;
+
+        // Enforce selected radius, rank by Bayesian quality score, and strictly deduplicate
+        const withinRadius = fetchRes.places
+          .filter((p) => p.distanceKm === null || p.distanceKm === undefined || p.distanceKm <= maxAllowedKm)
+          .sort(
+            (a, b) =>
+              computeBayesianQualityScore(b.liveRating, b.liveRatingCount) -
+              computeBayesianQualityScore(a.liveRating, a.liveRatingCount)
+          );
+
+        let addedForThisCat = 0;
+        for (const place of withinRadius) {
+          if (addedForThisCat >= maxPerCategory) break;
+
+          // 1. Check against already-collected places in this general scan
+          const normName = normalizeText(place.name);
+          const normPhone = normalizePhoneDigits(place.phone);
+          const normHost = normalizeWebsiteHost(place.website);
+
+          if (
+            seenPlaceIds.has(place.placeId) ||
+            (normName.length >= 3 && seenNormNames.has(normName)) ||
+            (normPhone && seenPhones.has(normPhone)) ||
+            (normHost && seenHosts.has(normHost))
+          ) {
+            continue;
+          }
+
+          // 2. Check strictly against existing directory pros (Recommended + Google Pros)
+          const dupCheck = getDuplicateMatch(place);
+          if (dupCheck.isDuplicate) {
+            totalDuplicatesSkipped++;
+            seenPlaceIds.add(place.placeId);
+            continue;
+          }
+
+          seenPlaceIds.add(place.placeId);
+          if (normName.length >= 3) seenNormNames.add(normName);
+          if (normPhone) seenPhones.add(normPhone);
+          if (normHost) seenHosts.add(normHost);
+
+          collectedPlaces.push({
+            ...place,
+            discoveredCategory: target.category,
+            isNewCategory: target.isNewCategory,
+          });
+          addedForThisCat++;
+        }
+
+        // Stream discovered businesses live into the UI as each category finishes
+        setResults([...collectedPlaces]);
+        setScanProgress({
+          done: i + 1,
+          total: targets.length,
+          currentCategory: target.category,
+          newFound: collectedPlaces.length,
+          duplicatesSkipped: totalDuplicatesSkipped,
+        });
+      }
+
+      setGeneralScanSummary({
+        scannedCategories: existingCatsScanned + newCatsScanned,
+        existingCategoriesScanned: existingCatsScanned,
+        newCategoriesScanned: newCatsScanned,
+        duplicatesSkipped: totalDuplicatesSkipped,
+        radiusKm,
+      });
+    } catch (err: any) {
+      setSearchError(err?.message || 'Error during general Google Places discovery.');
+    } finally {
+      setIsSearching(false);
+      setScanProgress(null);
+    }
+  };
+
+  const handleStopGeneralScan = () => {
+    generalScanCancelRef.current = true;
+  };
+
+  const executeSearch = async (options?: {
+    overrideQuery?: string;
+    overrideCategory?: string;
+    appendPageToken?: string;
+  }) => {
+    const activeQuery = (options?.overrideQuery ?? query).trim();
+    if (!activeQuery || activeQuery.length < 2) {
+      setSearchError('Enter a profession or keyword (e.g. physiotherapist, plumber, dentist).');
+      return;
+    }
+
+    const isPagination = Boolean(options?.appendPageToken);
+    if (isPagination) {
+      setIsLoadingMore(true);
+    } else {
+      setIsSearching(true);
+      setSearchError(null);
+      setSelectedIds({});
+      setFocusedPlaceId(null);
+      setGeneralScanSummary(null);
+      setActiveResultCategory('All');
+    }
+
+    try {
+      if (!isPagination) {
+        const fetchRes = await fetchPlacesForQuery(activeQuery, 20);
+        if (fetchRes.error) {
+          setSearchError(fetchRes.error);
+          return;
+        }
+
+        const radiusKm = radiusMeters / 1000;
+        const maxAllowedKm = radiusKm * 1.15;
+        const filteredByRadius = fetchRes.places.filter(
+          (p) => p.distanceKm === null || p.distanceKm === undefined || p.distanceKm <= maxAllowedKm
+        );
+        const finalPlaces = filteredByRadius.length > 0 ? filteredByRadius : fetchRes.places;
+
+        setResults(finalPlaces);
+        setDraftOverrides({});
+        setNextPageToken(null);
+        if (options?.overrideCategory !== undefined) {
+          setDefaultBatchCategory(options.overrideCategory);
+        }
+        setHasSearched(true);
+        return;
+      }
+
+      // Pagination path: Server-side Places API (New) REST proxy
+      const basePayload = lastSearchPayload
         ? { ...lastSearchPayload, pageToken: options?.appendPageToken }
         : {
             query: activeQuery,
@@ -677,7 +1139,6 @@ export const AdminGooglePlacesFinder: React.FC<AdminGooglePlacesFinderProps> = (
 
       const data = await res.json().catch(() => ({}));
 
-      // Tier 2 Demo Key Quota Defense
       if (
         res.status === 429 ||
         data?.quotaExceeded === true ||
@@ -703,30 +1164,21 @@ export const AdminGooglePlacesFinder: React.FC<AdminGooglePlacesFinderProps> = (
         ? data.places
         : [];
 
-      if (isPagination) {
-        setResults((prev) => {
-          const seen: Record<string, boolean> = {};
-          prev.forEach((p) => {
-            seen[p.placeId] = true;
-          });
-          const merged = [...prev];
-          incomingPlaces.forEach((p) => {
-            if (!seen[p.placeId]) {
-              seen[p.placeId] = true;
-              merged.push(p);
-            }
-          });
-          return merged;
+      setResults((prev) => {
+        const seen: Record<string, boolean> = {};
+        prev.forEach((p) => {
+          seen[p.placeId] = true;
         });
-      } else {
-        setResults(incomingPlaces);
-        setLastSearchPayload(basePayload);
-        setDraftOverrides({});
-        if (options?.overrideCategory !== undefined) {
-          setDefaultBatchCategory(options.overrideCategory);
-        }
-      }
-
+        const merged = [...prev];
+        incomingPlaces.forEach((p) => {
+          if (!seen[p.placeId]) {
+            seen[p.placeId] = true;
+            merged.push(p);
+          }
+        });
+        return merged;
+      });
+      setLastSearchPayload(basePayload);
       setNextPageToken(typeof data?.nextPageToken === 'string' ? data.nextPageToken : null);
       setHasSearched(true);
     } catch (err: any) {
@@ -742,6 +1194,7 @@ export const AdminGooglePlacesFinder: React.FC<AdminGooglePlacesFinderProps> = (
   };
 
   const handlePresetClick = (preset: { label: string; query: string; category: string }) => {
+    setSearchMode('targeted');
     setQuery(preset.query);
     setDefaultBatchCategory(preset.category);
     void executeSearch({
@@ -750,22 +1203,45 @@ export const AdminGooglePlacesFinder: React.FC<AdminGooglePlacesFinderProps> = (
     });
   };
 
+  // Distinct discovered categories across current results (used for quick filtering after a General Scan)
+  const resultCategoryCounts = useMemo(() => {
+    const counts: Record<string, { count: number; isNewCategory: boolean }> = {};
+    results.forEach((place) => {
+      if (hideDuplicates && getDuplicateMatch(place).isDuplicate) return;
+      const cat = place.discoveredCategory || getDraftForPlace(place).category;
+      if (!counts[cat]) {
+        counts[cat] = { count: 0, isNewCategory: Boolean(place.isNewCategory) };
+      }
+      counts[cat].count += 1;
+    });
+    return Object.entries(counts).sort((a, b) => b[1].count - a[1].count);
+  }, [results, hideDuplicates, getDuplicateMatch, getDraftForPlace]);
+
   const visibleResults = useMemo(() => {
-    if (!hideDuplicates) return results;
-    return results.filter((place) => !getDuplicateMatch(place).isDuplicate);
-  }, [results, hideDuplicates, getDuplicateMatch]);
+    return results.filter((place) => {
+      if (hideDuplicates && getDuplicateMatch(place).isDuplicate) return false;
+      if (activeResultCategory !== 'All') {
+        const cat = place.discoveredCategory || getDraftForPlace(place).category;
+        if (cat !== activeResultCategory) return false;
+      }
+      return true;
+    });
+  }, [results, hideDuplicates, getDuplicateMatch, activeResultCategory, getDraftForPlace]);
 
   const selectablePlaces = useMemo(
-    () => results.filter((place) => !getDuplicateMatch(place).isDuplicate),
-    [results, getDuplicateMatch]
+    () => visibleResults.filter((place) => !getDuplicateMatch(place).isDuplicate),
+    [visibleResults, getDuplicateMatch]
   );
 
   const selectedPlacesList = useMemo(
-    () => selectablePlaces.filter((place) => selectedIds[place.placeId]),
-    [selectablePlaces, selectedIds]
+    () => results.filter((place) => !getDuplicateMatch(place).isDuplicate && selectedIds[place.placeId]),
+    [results, getDuplicateMatch, selectedIds]
   );
 
-  const duplicateCount = results.length - selectablePlaces.length;
+  const duplicateCount = useMemo(
+    () => results.filter((place) => getDuplicateMatch(place).isDuplicate).length,
+    [results, getDuplicateMatch]
+  );
 
   const toggleSelectPlace = (placeId: string) => {
     setSelectedIds((prev) => ({
@@ -774,19 +1250,24 @@ export const AdminGooglePlacesFinder: React.FC<AdminGooglePlacesFinderProps> = (
     }));
   };
 
+  const allVisibleSelected =
+    selectablePlaces.length > 0 &&
+    selectablePlaces.every((p) => selectedIds[p.placeId]);
+
   const handleSelectAllNew = () => {
-    const allSelected =
-      selectablePlaces.length > 0 &&
-      selectablePlaces.every((p) => selectedIds[p.placeId]);
-    if (allSelected) {
-      setSelectedIds({});
-    } else {
-      const next: Record<string, boolean> = {};
-      selectablePlaces.forEach((p) => {
-        next[p.placeId] = true;
-      });
-      setSelectedIds(next);
-    }
+    setSelectedIds((prev) => {
+      const next = { ...prev };
+      if (allVisibleSelected) {
+        selectablePlaces.forEach((p) => {
+          delete next[p.placeId];
+        });
+      } else {
+        selectablePlaces.forEach((p) => {
+          next[p.placeId] = true;
+        });
+      }
+      return next;
+    });
   };
 
   const importSinglePlace = async (place: GooglePlaceCandidate, skipRefresh = false) => {
@@ -904,6 +1385,7 @@ export const AdminGooglePlacesFinder: React.FC<AdminGooglePlacesFinderProps> = (
       new Set([
         ...existingCategories,
         ...QUICK_PROFESSION_PRESETS.map((p) => p.category),
+        ...DISCOVERY_EXPANSION_CATEGORIES.map((c) => c.category),
       ])
     ).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
     return merged;
@@ -924,178 +1406,454 @@ export const AdminGooglePlacesFinder: React.FC<AdminGooglePlacesFinderProps> = (
               </h4>
             </div>
             <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              Discover live businesses across Valencia city and surrounding towns, skip existing duplicates automatically, and import into <strong className="text-slate-700">Google Pros</strong>.
+              Run a 1-click general discovery across your directory categories + new missing trades, or search by keyword. Existing directory pros are automatically skipped.
             </p>
           </div>
-          <span className="text-[11px] font-semibold text-slate-400 self-start sm:self-center">
-            Powered by Google Places API (New)
-          </span>
-        </div>
 
-        {/* Search Form */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void executeSearch();
-          }}
-          className="grid grid-cols-1 md:grid-cols-12 gap-3"
-        >
-          <div className="md:col-span-5 relative">
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5 ml-1">
-              Profession or Keyword
-            </label>
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="e.g. physiotherapist, plumber, english dentist..."
-                className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-blue/20 focus:border-brand-blue transition-all"
-              />
-            </div>
-          </div>
-
-          <div className="md:col-span-4">
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5 ml-1">
-              Zone (Valencia &amp; Surrounding Towns)
-            </label>
-            <div className="relative">
-              <MapPin className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <select
-                value={selectedZoneId}
-                onChange={(e) => handleZoneChange(e.target.value)}
-                className="w-full pl-10 pr-8 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-blue/20 focus:border-brand-blue transition-all"
-              >
-                {(['Valencia City', 'North & Camp de Túria', 'West & Horta Sud', 'Coast & Province'] as const).map(
-                  (group) => (
-                    <optgroup key={group} label={group}>
-                      {VALENCIA_ZONES.filter((z) => z.areaGroup === group).map((zone) => (
-                        <option key={zone.id} value={zone.id}>
-                          {zone.label}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )
-                )}
-              </select>
-            </div>
-          </div>
-
-          <div className="md:col-span-3 flex flex-col justify-end">
+          {/* Mode Toggle */}
+          <div className="inline-flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200/80 self-start sm:self-center shrink-0">
             <button
-              type="submit"
+              type="button"
               disabled={isSearching}
-              className="w-full py-2.5 px-4 bg-brand-blue hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-bold rounded-xl shadow-sm shadow-brand-blue/20 flex items-center justify-center gap-2 transition-all cursor-pointer"
-            >
-              {isSearching ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Searching...</span>
-                </>
-              ) : (
-                <>
-                  <Search className="w-4 h-4" />
-                  <span>Search Places</span>
-                </>
+              onClick={() => setSearchMode('general')}
+              className={cn(
+                'px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer',
+                searchMode === 'general'
+                  ? 'bg-white text-brand-blue shadow-xs'
+                  : 'text-slate-500 hover:text-slate-800'
               )}
+            >
+              <Compass className="w-3.5 h-3.5" />
+              <span>General Discovery</span>
+            </button>
+            <button
+              type="button"
+              disabled={isSearching}
+              onClick={() => setSearchMode('targeted')}
+              className={cn(
+                'px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer',
+                searchMode === 'targeted'
+                  ? 'bg-white text-brand-blue shadow-xs'
+                  : 'text-slate-500 hover:text-slate-800'
+              )}
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span>By Keyword</span>
             </button>
           </div>
-        </form>
-
-        {/* Secondary Filters Row */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1 border-t border-slate-100">
-          <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
-              Search Radius
-            </label>
-            <select
-              value={radiusMeters}
-              onChange={(e) => setRadiusMeters(Number(e.target.value))}
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700"
-            >
-              <option value={5000}>5 km (Neighborhood)</option>
-              <option value={8000}>8 km (Local town)</option>
-              <option value={12000}>12 km (Nearby towns)</option>
-              <option value={25000}>25 km (Valencia Metro)</option>
-              <option value={35000}>35 km (Wider Province)</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
-              Default Category
-            </label>
-            <select
-              value={defaultBatchCategory}
-              onChange={(e) => setDefaultBatchCategory(e.target.value)}
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700"
-            >
-              <option value="">Auto-detect per business</option>
-              {categoryChoices.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
-              Min Live Rating
-            </label>
-            <select
-              value={minRating}
-              onChange={(e) => setMinRating(e.target.value)}
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700"
-            >
-              <option value="">Any rating</option>
-              <option value="4">4.0+ stars</option>
-              <option value="4.5">4.5+ stars</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
-              Result Language
-            </label>
-            <select
-              value={searchLanguage}
-              onChange={(e) => setSearchLanguage(e.target.value as 'en' | 'es' | 'fr')}
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700"
-            >
-              <option value="en">English</option>
-              <option value="es">Spanish (Español)</option>
-              <option value="fr">French (Français)</option>
-            </select>
-          </div>
         </div>
 
-        {/* Quick Profession Shortcuts */}
-        <div className="space-y-2 pt-1">
-          <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-            <SlidersHorizontal className="w-3 h-3" />
-            <span>Quick searches in {selectedZone.label.split('(')[0].trim()}</span>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {QUICK_PROFESSION_PRESETS.map((preset) => (
-              <button
-                key={preset.label}
-                type="button"
-                disabled={isSearching}
-                onClick={() => handlePresetClick(preset)}
-                className={cn(
-                  'px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer',
-                  query.toLowerCase() === preset.query.toLowerCase()
-                    ? 'bg-brand-blue text-white border-brand-blue shadow-xs'
-                    : 'bg-white text-slate-600 border-slate-200 hover:border-brand-blue/40 hover:text-brand-blue'
+        {searchMode === 'general' ? (
+          <div className="space-y-4">
+            {/* Primary 1-Click General Scan Row: Radius + Zone + Launch */}
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+              <div className="md:col-span-4">
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5 ml-1">
+                  Search Radius
+                </label>
+                <select
+                  value={radiusMeters}
+                  disabled={isSearching}
+                  onChange={(e) => setRadiusMeters(Number(e.target.value))}
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-blue/20 focus:border-brand-blue transition-all"
+                >
+                  <option value={2000}>2 km (Immediate neighborhood)</option>
+                  <option value={5000}>5 km (Neighborhood)</option>
+                  <option value={8000}>8 km (Local town)</option>
+                  <option value={12000}>12 km (Nearby towns)</option>
+                  <option value={20000}>20 km (Valencia area)</option>
+                  <option value={25000}>25 km (Valencia Metro)</option>
+                  <option value={35000}>35 km (Wider Province)</option>
+                  <option value={50000}>50 km (Full Province)</option>
+                </select>
+              </div>
+
+              <div className="md:col-span-4">
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5 ml-1">
+                  Center Zone
+                </label>
+                <div className="relative">
+                  <MapPin className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <select
+                    value={selectedZoneId}
+                    disabled={isSearching}
+                    onChange={(e) => handleZoneChange(e.target.value)}
+                    className="w-full pl-10 pr-8 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-blue/20 focus:border-brand-blue transition-all"
+                  >
+                    {(['Valencia City', 'North & Camp de Túria', 'West & Horta Sud', 'Coast & Province'] as const).map(
+                      (group) => (
+                        <optgroup key={group} label={group}>
+                          {VALENCIA_ZONES.filter((z) => z.areaGroup === group).map((zone) => (
+                            <option key={zone.id} value={zone.id}>
+                              {zone.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )
+                    )}
+                  </select>
+                </div>
+              </div>
+
+              <div className="md:col-span-4 flex flex-col justify-end">
+                {isSearching && scanProgress ? (
+                  <button
+                    type="button"
+                    onClick={handleStopGeneralScan}
+                    className="w-full py-2.5 px-4 bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold rounded-xl shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer"
+                  >
+                    <StopSquare className="w-4 h-4 fill-white" />
+                    <span>
+                      Stop Scan ({scanProgress.done}/{scanProgress.total})
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isSearching}
+                    onClick={() => void executeGeneralDiscovery()}
+                    className="w-full py-2.5 px-4 bg-brand-blue hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-bold rounded-xl shadow-sm shadow-brand-blue/20 flex items-center justify-center gap-2 transition-all cursor-pointer"
+                  >
+                    <Compass className="w-4 h-4" />
+                    <span>Launch General Scan ({activeDiscoveryPlan.length} categories)</span>
+                  </button>
                 )}
+              </div>
+            </div>
+
+            {/* General Scan Fine-Tuning Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-100">
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                  Categories to Scan
+                </label>
+                <select
+                  value={discoveryScope}
+                  disabled={isSearching}
+                  onChange={(e) => setDiscoveryScope(e.target.value as 'both' | 'existing' | 'new')}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700"
+                >
+                  <option value="both">
+                    All ({discoveryTargets.existingTargets.length} yours + {discoveryTargets.newTargets.length} new)
+                  </option>
+                  <option value="existing">
+                    Your directory categories only ({discoveryTargets.existingTargets.length})
+                  </option>
+                  <option value="new">
+                    New categories not in directory ({discoveryTargets.newTargets.length})
+                  </option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                  Top Pros / Category
+                </label>
+                <select
+                  value={maxPerCategory}
+                  disabled={isSearching}
+                  onChange={(e) => setMaxPerCategory(Number(e.target.value))}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700"
+                >
+                  <option value={3}>Top 3 new per category</option>
+                  <option value={5}>Top 5 new per category</option>
+                  <option value={8}>Top 8 new per category</option>
+                  <option value={10}>Top 10 new per category</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                  Min Live Rating
+                </label>
+                <select
+                  value={minRating}
+                  disabled={isSearching}
+                  onChange={(e) => setMinRating(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700"
+                >
+                  <option value="">Any rating</option>
+                  <option value="4">4.0+ stars</option>
+                  <option value="4.5">4.5+ stars</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                  Result Language
+                </label>
+                <select
+                  value={searchLanguage}
+                  disabled={isSearching}
+                  onChange={(e) => setSearchLanguage(e.target.value as 'en' | 'es' | 'fr')}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700"
+                >
+                  <option value="en">English</option>
+                  <option value="es">Spanish (Español)</option>
+                  <option value="fr">French (Français)</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Live Progress Bar during General Discovery */}
+            {scanProgress && (
+              <div className="bg-blue-50/70 border border-blue-200/80 rounded-2xl p-3.5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-slate-800 flex items-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin text-brand-blue" />
+                    Scanning {scanProgress.done}/{scanProgress.total}:{' '}
+                    <span className="text-brand-blue">{scanProgress.currentCategory}</span>
+                  </span>
+                  <span className="font-semibold text-slate-600">
+                    <span className="text-emerald-700">{scanProgress.newFound} new found</span>
+                    {' · '}
+                    <span>{scanProgress.duplicatesSkipped} duplicates skipped</span>
+                  </span>
+                </div>
+                <div className="w-full h-2 bg-blue-100 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-brand-blue transition-all duration-300 rounded-full"
+                    style={{
+                      width: `${Math.max(4, Math.round((scanProgress.done / Math.max(1, scanProgress.total)) * 100))}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Collapsible Category Coverage Preview */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowDiscoveryCategoriesPreview((v) => !v)}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-brand-blue transition-colors cursor-pointer"
               >
-                {preset.label}
+                <Layers className="w-3.5 h-3.5" />
+                <span>
+                  {showDiscoveryCategoriesPreview ? 'Hide' : 'Preview'} included categories (
+                  {discoveryTargets.existingTargets.length} in your directory +{' '}
+                  {discoveryTargets.newTargets.length} new)
+                </span>
+                {showDiscoveryCategoriesPreview ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
               </button>
-            ))}
+              <span className="text-[11px] font-semibold text-slate-400">
+                Powered by Google Places API (New) · Zero duplicates with your {existingPros.length} pros
+              </span>
+            </div>
+
+            {showDiscoveryCategoriesPreview && (
+              <div className="bg-slate-50/90 border border-slate-200/70 rounded-2xl p-3.5 space-y-3">
+                {discoveryTargets.existingTargets.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      Existing Directory Categories ({discoveryTargets.existingTargets.length})
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {discoveryTargets.existingTargets.map((t) => (
+                        <span
+                          key={`exist-${t.category}`}
+                          className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[11px] font-medium text-slate-700"
+                        >
+                          {t.category}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {discoveryTargets.newTargets.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-600">
+                      New Categories Not Yet in Your Directory ({discoveryTargets.newTargets.length})
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {discoveryTargets.newTargets.map((t) => (
+                        <span
+                          key={`new-${t.category}`}
+                          className="px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200/80 text-[11px] font-semibold text-indigo-700"
+                        >
+                          + {t.category}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
-        </div>
+        ) : (
+          <>
+            {/* Targeted Keyword Search Form */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void executeSearch();
+              }}
+              className="grid grid-cols-1 md:grid-cols-12 gap-3"
+            >
+              <div className="md:col-span-5 relative">
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5 ml-1">
+                  Profession or Keyword
+                </label>
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="e.g. physiotherapist, plumber, english dentist..."
+                    className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-blue/20 focus:border-brand-blue transition-all"
+                  />
+                </div>
+              </div>
+
+              <div className="md:col-span-4">
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5 ml-1">
+                  Zone (Valencia &amp; Surrounding Towns)
+                </label>
+                <div className="relative">
+                  <MapPin className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <select
+                    value={selectedZoneId}
+                    onChange={(e) => handleZoneChange(e.target.value)}
+                    className="w-full pl-10 pr-8 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-blue/20 focus:border-brand-blue transition-all"
+                  >
+                    {(['Valencia City', 'North & Camp de Túria', 'West & Horta Sud', 'Coast & Province'] as const).map(
+                      (group) => (
+                        <optgroup key={group} label={group}>
+                          {VALENCIA_ZONES.filter((z) => z.areaGroup === group).map((zone) => (
+                            <option key={zone.id} value={zone.id}>
+                              {zone.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )
+                    )}
+                  </select>
+                </div>
+              </div>
+
+              <div className="md:col-span-3 flex flex-col justify-end">
+                <button
+                  type="submit"
+                  disabled={isSearching}
+                  className="w-full py-2.5 px-4 bg-brand-blue hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-bold rounded-xl shadow-sm shadow-brand-blue/20 flex items-center justify-center gap-2 transition-all cursor-pointer"
+                >
+                  {isSearching ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Searching...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Search className="w-4 h-4" />
+                      <span>Search Places</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+
+            {/* Secondary Filters Row */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1 border-t border-slate-100">
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                  Search Radius
+                </label>
+                <select
+                  value={radiusMeters}
+                  onChange={(e) => setRadiusMeters(Number(e.target.value))}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700"
+                >
+                  <option value={2000}>2 km (Immediate area)</option>
+                  <option value={5000}>5 km (Neighborhood)</option>
+                  <option value={8000}>8 km (Local town)</option>
+                  <option value={12000}>12 km (Nearby towns)</option>
+                  <option value={25000}>25 km (Valencia Metro)</option>
+                  <option value={35000}>35 km (Wider Province)</option>
+                  <option value={50000}>50 km (Full Province)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                  Default Category
+                </label>
+                <select
+                  value={defaultBatchCategory}
+                  onChange={(e) => setDefaultBatchCategory(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700"
+                >
+                  <option value="">Auto-detect per business</option>
+                  {categoryChoices.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                  Min Live Rating
+                </label>
+                <select
+                  value={minRating}
+                  onChange={(e) => setMinRating(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700"
+                >
+                  <option value="">Any rating</option>
+                  <option value="4">4.0+ stars</option>
+                  <option value="4.5">4.5+ stars</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                  Result Language
+                </label>
+                <select
+                  value={searchLanguage}
+                  onChange={(e) => setSearchLanguage(e.target.value as 'en' | 'es' | 'fr')}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700"
+                >
+                  <option value="en">English</option>
+                  <option value="es">Spanish (Español)</option>
+                  <option value="fr">French (Français)</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Quick Profession Shortcuts */}
+            <div className="space-y-2 pt-1">
+              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                <SlidersHorizontal className="w-3 h-3" />
+                <span>Quick searches in {selectedZone.label.split('(')[0].trim()}</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {QUICK_PROFESSION_PRESETS.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    disabled={isSearching}
+                    onClick={() => handlePresetClick(preset)}
+                    className={cn(
+                      'px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer',
+                      query.toLowerCase() === preset.query.toLowerCase()
+                        ? 'bg-brand-blue text-white border-brand-blue shadow-xs'
+                        : 'bg-white text-slate-600 border-slate-200 hover:border-brand-blue/40 hover:text-brand-blue'
+                    )}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </>
+        )}
       </div>
 
       {/* Error State */}
@@ -1109,15 +1867,82 @@ export const AdminGooglePlacesFinder: React.FC<AdminGooglePlacesFinderProps> = (
       {/* Results + Interactive Map Workspace */}
       {(hasSearched || results.length > 0) && (
         <div className="space-y-4">
+          {/* General Scan Summary Banner */}
+          {generalScanSummary && !isSearching && (
+            <div className="bg-emerald-50/70 border border-emerald-200/80 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900">
+              <div className="flex flex-wrap items-center gap-2 font-medium">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>
+                  Scanned <strong>{generalScanSummary.scannedCategories}</strong> categories within{' '}
+                  <strong>{generalScanSummary.radiusKm} km</strong> ({generalScanSummary.existingCategoriesScanned} directory +{' '}
+                  {generalScanSummary.newCategoriesScanned} new)
+                </span>
+                {generalScanSummary.duplicatesSkipped > 0 && (
+                  <span className="text-emerald-700 font-semibold">
+                    · {generalScanSummary.duplicatesSkipped} existing directory duplicate
+                    {generalScanSummary.duplicatesSkipped > 1 ? 's' : ''} auto-skipped
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Category Filter Chips (when results span multiple categories) */}
+          {resultCategoryCounts.length > 1 && (
+            <div className="bg-white rounded-2xl border border-slate-200/80 px-4 py-3 space-y-2 shadow-xs">
+              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                <Filter className="w-3 h-3" />
+                <span>Filter discovered pros by category</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveResultCategory('All')}
+                  className={cn(
+                    'px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer',
+                    activeResultCategory === 'All'
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-slate-300'
+                  )}
+                >
+                  All ({results.filter((p) => !hideDuplicates || !getDuplicateMatch(p).isDuplicate).length})
+                </button>
+                {resultCategoryCounts.map(([catName, info]) => (
+                  <button
+                    key={catName}
+                    type="button"
+                    onClick={() => setActiveResultCategory(catName)}
+                    className={cn(
+                      'px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all cursor-pointer inline-flex items-center gap-1.5',
+                      activeResultCategory === catName
+                        ? 'bg-brand-blue text-white border-brand-blue shadow-xs'
+                        : info.isNewCategory
+                        ? 'bg-indigo-50/70 text-indigo-700 border-indigo-200 hover:border-indigo-300'
+                        : 'bg-white text-slate-700 border-slate-200 hover:border-brand-blue/40'
+                    )}
+                  >
+                    <span>{catName}</span>
+                    <span className="opacity-75">({info.count})</span>
+                    {info.isNewCategory && activeResultCategory !== catName && (
+                      <span className="text-[9px] font-bold uppercase tracking-wider px-1 py-0.5 rounded bg-indigo-100 text-indigo-700">
+                        New
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Batch Toolbar */}
           <div className="bg-white rounded-2xl border border-slate-200/80 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xs">
             <div className="flex flex-wrap items-center gap-3 text-xs">
               <span className="font-bold text-slate-900">
-                {results.length} found
+                {visibleResults.length} shown
               </span>
               <span className="text-slate-300">•</span>
               <span className="font-semibold text-emerald-700">
-                {selectablePlaces.length} new
+                {selectablePlaces.length} new ready to import
               </span>
               {duplicateCount > 0 && (
                 <>
@@ -1147,9 +1972,13 @@ export const AdminGooglePlacesFinder: React.FC<AdminGooglePlacesFinderProps> = (
                   onClick={handleSelectAllNew}
                   className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors cursor-pointer"
                 >
-                  {selectedPlacesList.length === selectablePlaces.length
-                    ? 'Clear selection'
-                    : `Select all new (${selectablePlaces.length})`}
+                  {allVisibleSelected
+                    ? activeResultCategory === 'All'
+                      ? 'Clear selection'
+                      : `Unselect ${activeResultCategory}`
+                    : activeResultCategory === 'All'
+                    ? `Select all new (${selectablePlaces.length})`
+                    : `Select all ${activeResultCategory} (${selectablePlaces.length})`}
                 </button>
               )}
               <button
@@ -1251,6 +2080,11 @@ export const AdminGooglePlacesFinder: React.FC<AdminGooglePlacesFinderProps> = (
                                 <span className="font-semibold text-brand-blue">
                                   {draft.category}
                                 </span>
+                                {place.isNewCategory && (
+                                  <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200/80 text-indigo-700 text-[10px] font-bold uppercase tracking-wider">
+                                    New Category
+                                  </span>
+                                )}
                                 {place.liveRating !== null && (
                                   <span className="inline-flex items-center gap-1 text-amber-600 font-semibold">
                                     <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
@@ -1260,6 +2094,11 @@ export const AdminGooglePlacesFinder: React.FC<AdminGooglePlacesFinderProps> = (
                                         ({place.liveRatingCount})
                                       </span>
                                     )}
+                                  </span>
+                                )}
+                                {typeof place.distanceKm === 'number' && (
+                                  <span className="text-slate-400 font-medium">
+                                    {place.distanceKm} km
                                   </span>
                                 )}
                                 {dup.isDuplicate && (
@@ -1576,10 +2415,10 @@ export const AdminGooglePlacesFinder: React.FC<AdminGooglePlacesFinderProps> = (
           </div>
           <div className="space-y-1">
             <h5 className="text-sm font-bold text-slate-900">
-              Start expanding your Valencia &amp; Alentours directory
+              1-Click General Discovery across Valencia &amp; Alentours
             </h5>
             <p className="text-xs text-slate-600 leading-relaxed max-w-2xl">
-              Pick a surrounding town like <strong>L&apos;Eliana</strong>, <strong>Paterna</strong>, <strong>Bétera</strong>, <strong>Alboraya</strong>, <strong>Torrent</strong>, or <strong>Sagunto</strong>, then click any quick profession preset above. You can inspect pins on the map, customize categories and languages, and import multiple Google Pros in one click.
+              Just pick your <strong>Search Radius</strong> above and click <strong>Launch General Scan</strong>. It automatically searches across your <strong>{discoveryTargets.existingTargets.length} directory categories</strong> plus <strong>{discoveryTargets.newTargets.length} new high-demand categories</strong>, skips every duplicate already in your directory, and lets you bulk-import into Google Pros in one click.
             </p>
           </div>
         </div>
