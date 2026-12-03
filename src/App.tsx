@@ -6,6 +6,7 @@ import { Logo } from './components/Logo';
 import { InAppNotificationCenter, InAppToastBanner, type InAppNotification, isRecommendProNotification, isGuideNotification, extractGuideIdFromNotification, isProNotification, extractProIdFromNotification, isEventNotification, extractEventIdFromNotification, isWeekendNotification } from './components/InAppNotificationCenter';
 import { getCategoryWithEmoji, parseDescriptionSections, renderFormattedContent, cleanDuplicateEmojis } from './components/AdminAiEventSearch';
 import { ReferralSurveyModal, REFERRAL_OPTIONS } from './components/ReferralSurveyModal';
+import { MobileAppDownloadBanner } from './components/MobileAppDownloadBanner';
 
 const AdminAiEventSearch = React.lazy(() => import('./components/AdminAiEventSearch').then(m => ({ default: m.AdminAiEventSearch })));
 const AdminEventsManager = React.lazy(() => import('./components/AdminEventsManager').then(m => ({ default: m.AdminEventsManager })));
@@ -5760,6 +5761,7 @@ export default function App() {
   const showWebPresentation = activeView === 'home' && !isNativeOrStandaloneApp && webSurfaceMode === 'presentation';
 
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
+  const [showMobileDownloadBanner, setShowMobileDownloadBanner] = useState(false);
 
   useEffect(() => {
     const handleQuotaExceeded = () => setGmpQuotaExceeded(true);
@@ -5871,10 +5873,13 @@ export default function App() {
         </div>
       ) : (
         <>
+      {/* Top-of-page mobile browser download popup (iOS App Store & Android Google Play) */}
+      <MobileAppDownloadBanner onVisibilityChange={setShowMobileDownloadBanner} />
+
       {/* Header */}
       {activeView !== 'login' && activeView !== 'complete-profile' && !showWebPresentation && (
         <header
-          style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 12px)' }}
+          style={{ paddingTop: showMobileDownloadBanner ? '12px' : 'calc(env(safe-area-inset-top, 0px) + 12px)' }}
           className="bg-white px-4 md:px-6 pb-2 md:pt-3 md:pb-3 border-b border-slate-100 flex-shrink-0 z-30 relative"
         >
           <div className="w-full max-w-6xl mx-auto flex justify-between items-center gap-3">
