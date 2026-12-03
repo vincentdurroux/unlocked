@@ -506,8 +506,7 @@ RULES:
 2. SPECIFIC PRO MATCHES: Use "matchedProIds" ONLY when a specific pro from FEATURED PROS matches by personal/company name OR offers a niche specialty mentioned in their bio that isn't already covered by "matchedCategories" (max 10 items).
 3. MULTILINGUAL SYNONYMS (EN/FR/ES/CA): Recognize all translations (coiffeur/peluquero/hairdresser; médecin/médico/doctor; plombier/fontanero/plumber; serrurier/cerrajero/locksmith; avocat/abogado/lawyer; kiné/fisioterapeuta/physiotherapist; jardin/jardinier/paysagiste/jardinero/gardener/landscaper; piscine/piscina/pool; clim/aire acondicionado/HVAC; bricoleur/manitas/handyman).
 4. SPECIFIC NEIGHBORHOODS: If the query mentions a specific neighborhood/town (e.g. "Ruzafa", "Carmen", "Paterna", "Alboraya"), put it in "requestedNeighborhoods" (do NOT include generic "Valencia" or "Spain").
-5. ENGLISH & CONCISE OUTPUT: Always write "summaryMessage" (1-2 friendly English sentences, max 22 words) and each "reason" (max 12 words, English). Set exactMatchFound=true only if at least one category or pro matches with score >= 40.
-6. LIVE GOOGLE FALLBACK QUERY: If exactMatchFound is false (no matching category or pro >= 40 in our directory), set "googleSearchQuery" to a clean, typo-corrected 2-4 word search query for Google Places in English or Spanish matching the user's need (e.g. "app developper" -> "mobile app developer", "serrurier 24h" -> "cerrajero 24h", "veterinario"). Otherwise set "googleSearchQuery" to "".`;
+5. ENGLISH & CONCISE OUTPUT: Always write "summaryMessage" (1-2 friendly English sentences, max 22 words) and each "reason" (max 12 words, English). Set exactMatchFound=true only if at least one category or pro matches with score >= 40.`;
 
       const existingInFlight = inFlightAiSearches.get(cacheKey);
       if (existingInFlight) {
@@ -538,7 +537,6 @@ RULES:
               properties: {
                 exactMatchFound: { type: Type.BOOLEAN, description: "True if at least one direct match (score >= 40) exists in directory." },
                 summaryMessage: { type: Type.STRING, description: "Short, friendly 1-2 sentence English explanation (max 22 words) from Jane." },
-                googleSearchQuery: { type: Type.STRING, description: "Concise 2-4 word local service query for Google Places when exactMatchFound is false; empty string otherwise." },
                 matchedCategories: {
                   type: Type.ARRAY,
                   items: {
@@ -568,7 +566,7 @@ RULES:
                   items: { type: Type.STRING }
                 }
               },
-              required: ["exactMatchFound", "summaryMessage", "googleSearchQuery", "matchedCategories", "matchedProIds", "requestedNeighborhoods"]
+              required: ["exactMatchFound", "summaryMessage", "matchedCategories", "matchedProIds", "requestedNeighborhoods"]
             }
           }
         },
@@ -580,9 +578,6 @@ RULES:
       let summaryMessage: string | null = typeof parsedData?.summaryMessage === "string" && parsedData.summaryMessage.trim()
         ? parsedData.summaryMessage.trim()
         : null;
-      const googleSearchQuery = typeof parsedData?.googleSearchQuery === "string"
-        ? parsedData.googleSearchQuery.trim().slice(0, 80)
-        : "";
 
       const matchedCategories: { category: string; score: number; reason: string }[] = Array.isArray(parsedData?.matchedCategories)
         ? parsedData.matchedCategories.filter((c: any) => c && typeof c.category === "string" && (Number(c.score) || 0) > 0)
@@ -719,7 +714,7 @@ RULES:
         exactMatchFound = false;
       }
 
-      const responsePayload = { exactMatchFound, summaryMessage, googleSearchQuery, results };
+      const responsePayload = { exactMatchFound, summaryMessage, results };
       setCachedSearch(cacheKey, responsePayload);
       return responsePayload;
       })();

@@ -133,7 +133,7 @@ import {
 import { storageService } from './lib/storage';
 import { marketplaceService, Ad, AdDraft } from './services/marketplaceService';
 import { compressImage } from './services/imageService';
-import { motion, AnimatePresence, LayoutGroup } from 'motion/react';
+import { motion, AnimatePresence } from 'motion/react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { APIProvider, Map, AdvancedMarker, Pin, useMapsLibrary, useMap } from '@vis.gl/react-google-maps';
@@ -1223,9 +1223,6 @@ interface Professional {
   top_qualities?: string[];
   has_filled_form?: boolean;
   categories?: string[];
-  is_live_google?: boolean;
-  google_maps_uri?: string;
-  place_id?: string;
 }
 
 export interface Event {
@@ -6107,20 +6104,6 @@ export default function App() {
                     isActive={activeView === 'explore'}
                     favoriteProIds={favoriteProIds}
                     onToggleFavoritePro={toggleFavoritePro}
-                    onRecommendLivePro={(livePro) => {
-                      if (!currentUser) {
-                        handleNavigate('login');
-                        return;
-                      }
-                      setProName(livePro.name || '');
-                      setProCompany(livePro.company_name || '');
-                      setProCategory(livePro.category || '');
-                      setProPhone(livePro.phone || '');
-                      setProEmail('');
-                      setProError(null);
-                      setRecommendationSent(false);
-                      setShowAddPro(true);
-                    }}
                   />
               </motion.div>
               {activeView === 'events' && (
@@ -17698,9 +17681,7 @@ function ProMap({
                         "w-6.5 h-6.5 rounded-full border-2 border-white flex items-center justify-center relative transition-transform duration-200 group-hover/pin:scale-110",
                         isRecommended
                           ? "bg-[#0038FF] shadow-[0_6px_16px_rgba(0,56,255,0.32)]"
-                          : pro.is_live_google
-                            ? "bg-orange-500 shadow-[0_5px_14px_rgba(249,115,22,0.34)]"
-                            : "bg-slate-400 shadow-[0_4px_12px_rgba(10,15,44,0.22)]"
+                          : "bg-slate-400 shadow-[0_4px_12px_rgba(10,15,44,0.22)]"
                       )}
                     >
                       <span className="text-[10px] font-bold text-white leading-none tabular-nums">
@@ -17712,24 +17693,17 @@ function ProMap({
                           "absolute -bottom-[5px] left-1/2 -translate-x-1/2 w-0 h-0 border-l-[4.5px] border-r-[4.5px] border-t-[5.5px] border-l-transparent border-r-transparent",
                           isRecommended
                             ? "border-t-[#0038FF]"
-                            : pro.is_live_google
-                              ? "border-t-orange-500"
-                              : "border-t-slate-400"
+                            : "border-t-slate-400"
                         )}
                       />
                     </div>
                   </div>
 
-                  {!isRecommended && (isSignedIn || pro.is_live_google) && (
+                  {!isRecommended && isSignedIn && (
                     <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-2.5 py-1.5 bg-white rounded-lg shadow-xl border border-slate-100 whitespace-nowrap opacity-0 group-hover/pin:opacity-100 transition-opacity pointer-events-none z-50">
                       <p className="text-[10px] font-bold text-brand-navy">{pro.name}</p>
                       {pro.company_name && (
                         <p className="text-[9px] text-slate-600 font-medium italic">{pro.company_name}</p>
-                      )}
-                      {pro.is_live_google && pro.rating > 0 && (
-                        <p className="text-[9px] text-amber-600 font-bold mt-0.5">
-                          ★ {pro.rating.toFixed(1)} {pro.review_count ? `(${pro.review_count}) · Google` : '· Google'}
-                        </p>
                       )}
                       <p className="text-[8px] text-slate-400 font-medium whitespace-nowrap mt-0.5">Touch to see details</p>
                     </div>
@@ -17827,7 +17801,7 @@ function calculateGeoDistance(lat1: number, lon1: number, lat2: number, lon2: nu
 
 const getDistance = calculateGeoDistance;
 
-function DirectoryProCardItem({
+const DirectoryProCardItem = React.memo(function DirectoryProCardItem({
   pro,
   index,
   isExpanded,
@@ -17842,8 +17816,7 @@ function DirectoryProCardItem({
   userLocation,
   hasRealLocation,
   favoriteProIds = [],
-  onToggleFavoritePro,
-  onRecommendLivePro
+  onToggleFavoritePro
 }: {
   key?: React.Key;
   pro: Professional;
@@ -17861,7 +17834,6 @@ function DirectoryProCardItem({
   hasRealLocation: boolean;
   favoriteProIds?: string[];
   onToggleFavoritePro?: (proId: string | number) => void;
-  onRecommendLivePro?: (pro: Professional) => void;
 }) {
   const [localReviews, setLocalReviews] = useState<any[]>([]);
   const [reviewCarouselIndex, setReviewCarouselIndex] = useState(0);
@@ -17875,9 +17847,20 @@ function DirectoryProCardItem({
   const [checkingReview, setCheckingReview] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [shared, setShared] = useState(false);
+  const [showMiniMap, setShowMiniMap] = useState(false);
 
   const displayReviewCount = pro.review_count || 0;
   const displayRating = pro.rating || 0;
+
+  // Defer WebGL Google Map initialization by one opening beat so the modal/card paints immediately
+  useEffect(() => {
+    if (!isExpanded || !pro.coordinates) {
+      setShowMiniMap(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setShowMiniMap(true), 160);
+    return () => window.clearTimeout(timer);
+  }, [isExpanded, pro.coordinates]);
 
   // Swipe gesture support for testimonials carousel
   const touchStartX = useRef<number | null>(null);
@@ -17906,7 +17889,7 @@ function DirectoryProCardItem({
   };
 
   useEffect(() => {
-    if (!isExpanded || pro.is_live_google) return;
+    if (!isExpanded) return;
 
     setIsWritingReview(false);
     setReviewSuccess(false);
@@ -18049,11 +18032,10 @@ function DirectoryProCardItem({
 
   return (
     <motion.div
-      layout
-      transition={{ layout: { duration: 0.38, ease: [0.16, 1, 0.3, 1] }, opacity: { duration: 0.25 } }}
       id={`pro-card-${pro.id}`}
-      initial={{ opacity: 0, y: 15 }}
+      initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
       className={cn(
         "group relative rounded-[28px] sm:rounded-[32px] border-2 transition-colors duration-300 shadow-sm overflow-hidden scroll-mt-28 cursor-pointer w-full max-w-full p-4 sm:p-5 lg:p-6 flex flex-col gap-4 bg-white",
         pro.is_recommended !== false
@@ -18091,9 +18073,7 @@ function DirectoryProCardItem({
               type="button"
               onClick={async (e) => {
                 e.stopPropagation();
-                const shareUrl = pro.is_live_google && pro.google_maps_uri
-                  ? pro.google_maps_uri
-                  : `${window.location.origin}${window.location.pathname}?proId=${pro.id}`;
+                const shareUrl = `${window.location.origin}${window.location.pathname}?proId=${pro.id}`;
                 const shareData = {
                   title: pro.name,
                   url: shareUrl
@@ -18129,7 +18109,7 @@ function DirectoryProCardItem({
                 <ShareIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               )}
             </button>
-            {!pro.is_live_google && onToggleFavoritePro && (
+            {onToggleFavoritePro && (
               <button
                 type="button"
                 onClick={(e) => {
@@ -18151,9 +18131,7 @@ function DirectoryProCardItem({
               "w-8 h-8 text-white rounded-full flex items-center justify-center text-[10px] font-black shadow-lg transition-transform group-hover:scale-110 shrink-0",
               pro.is_recommended !== false 
                 ? "bg-brand-blue shadow-brand-blue/20"
-                : pro.is_live_google
-                  ? "bg-orange-500 shadow-orange-500/20"
-                  : "bg-slate-400 shadow-slate-400/20"
+                : "bg-slate-400 shadow-slate-400/20"
             )}>
               {index + 1}
             </div>
@@ -18203,14 +18181,6 @@ function DirectoryProCardItem({
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-50 text-emerald-700 rounded-full text-[10px] font-bold border border-emerald-200/60 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
                   <ShieldCheck className="w-3 h-3 text-emerald-600" />
                   <span>Recommended by MyCityUnlocked community</span>
-                </span>
-              </div>
-            )}
-            {pro.is_recommended === false && (
-              <div className="pt-1 flex flex-wrap items-center gap-1.5">
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-orange-50 text-orange-700 rounded-full text-[10px] font-bold border border-orange-200/60 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
-                  <span className="font-black text-[10px]">G</span>
-                  <span>{pro.is_live_google ? 'Live from Google Maps' : 'Google pro'}</span>
                 </span>
               </div>
             )}
@@ -18317,17 +18287,15 @@ function DirectoryProCardItem({
           </div>
 
           {/* EXPANDED INLINE SECTIONS (Contact, Map, Reviews) */}
-          <AnimatePresence initial={false}>
-            {isExpanded && (
-              <motion.div
-                key="expanded-details"
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                transition={{ duration: 0.38, ease: [0.16, 1, 0.3, 1] }}
-                className="overflow-hidden"
-              >
-                <div className="space-y-6 pt-4 border-t border-slate-100" onClick={(e) => e.stopPropagation()}>
+          {isExpanded && (
+            <motion.div
+              key="expanded-details"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+              className="will-change-transform"
+            >
+              <div className="space-y-6 pt-4 border-t border-slate-100" onClick={(e) => e.stopPropagation()}>
                   {/* Top Bar for Expanded Section */}
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
@@ -18339,9 +18307,7 @@ function DirectoryProCardItem({
                         type="button"
                         onClick={async (e) => {
                           e.stopPropagation();
-                          const shareUrl = pro.is_live_google && pro.google_maps_uri
-                            ? pro.google_maps_uri
-                            : `${window.location.origin}${window.location.pathname}?proId=${pro.id}`;
+                          const shareUrl = `${window.location.origin}${window.location.pathname}?proId=${pro.id}`;
                           const shareData = {
                             title: pro.name,
                             url: shareUrl
@@ -18447,21 +18413,6 @@ function DirectoryProCardItem({
                       </a>
                     </div>
                   )}
-                  {pro.google_maps_uri && (
-                    <div className="flex items-start gap-3 min-w-0 pt-1">
-                      <div className="w-8 h-8 rounded-xl bg-orange-50 border border-orange-200/80 flex items-center justify-center shrink-0 text-orange-600 shadow-2xs mt-0.5">
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </div>
-                      <a
-                        href={pro.google_maps_uri}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-sm text-orange-700 hover:text-orange-800 hover:underline transition-colors font-semibold min-w-0 pt-1"
-                      >
-                        Open on Google Maps
-                      </a>
-                    </div>
-                  )}
                 </div>
 
                 <div className={cn("space-y-3", !currentUser && "filter blur-[6px] select-none pointer-events-none")}>
@@ -18475,14 +18426,18 @@ function DirectoryProCardItem({
                         <span className="text-sm text-slate-700 font-semibold leading-relaxed">{pro.location}</span>
                       </a>
                       {pro.coordinates && (
-                        <div className="w-full h-36 rounded-2xl overflow-hidden border border-slate-200 shadow-xs relative">
-                          <APIProvider apiKey={GOOGLE_MAPS_KEY} libraries={['places', 'marker']}>
+                        <div className="w-full h-36 rounded-2xl overflow-hidden border border-slate-200 shadow-xs relative bg-slate-100">
+                          {showMiniMap ? (
                             <Map defaultCenter={pro.coordinates} defaultZoom={15} gestureHandling={'none'} disableDefaultUI={true} mapId={`MINI_MAP_${pro.id}`} className="w-full h-full">
                               <AdvancedMarker position={pro.coordinates}>
                                 <Pin background="#E11D48" glyphColor="#fff" borderColor="#BE123D" />
                               </AdvancedMarker>
                             </Map>
-                          </APIProvider>
+                          ) : (
+                            <div className="w-full h-full bg-slate-100 animate-pulse flex items-center justify-center">
+                              <MapPin className="w-5 h-5 text-slate-300" />
+                            </div>
+                          )}
                         </div>
                       )}
                     </>
@@ -18500,45 +18455,7 @@ function DirectoryProCardItem({
                 )}
               </div>
 
-              {/* Testimonials Section or Live Google Community CTA */}
-              {pro.is_live_google ? (
-                <div className="space-y-4 pt-2">
-                  <div className="p-4 sm:p-5 rounded-2xl bg-orange-50/60 border border-orange-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div className="space-y-1">
-                      <p className="text-xs font-bold text-slate-900">Have you personally used {pro.name}?</p>
-                      <p className="text-xs text-slate-600 leading-relaxed">
-                        This listing is shown live from Google Maps and isn&apos;t in the MyCityUnlocked community directory yet.
-                      </p>
-                    </div>
-                    {onRecommendLivePro && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onRecommendLivePro(pro);
-                        }}
-                        className="px-4 py-2.5 bg-brand-blue hover:bg-[#0958d9] text-white rounded-xl text-xs font-bold transition-all shadow-sm active:scale-95 shrink-0 flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <ShieldCheck className="w-3.5 h-3.5" />
-                        <span>Recommend this pro</span>
-                      </button>
-                    )}
-                  </div>
-                  <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onToggleExpand();
-                      }}
-                      className="w-full sm:w-auto px-6 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-2xl font-bold text-xs flex items-center justify-center gap-2 transition-all active:scale-95 shadow-xs cursor-pointer"
-                    >
-                      <ChevronUp className="w-4 h-4 text-slate-500" />
-                      <span>Close details</span>
-                    </button>
-                  </div>
-                </div>
-              ) : (
+              {/* Testimonials Section */}
               <div className="space-y-4 pt-2">
                 <div className="flex items-center justify-between">
                   <h5 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Testimonials ({localReviews.length})</h5>
@@ -18658,16 +18575,14 @@ function DirectoryProCardItem({
                   </button>
                 </div>
               </div>
-              )}
               </div>
               </motion.div>
-            )}
-          </AnimatePresence>
+          )}
 
           {!isExpanded && (
             <div className="pt-2 flex items-center justify-between">
               <span className="text-xs font-bold text-brand-blue flex items-center gap-1.5 group-hover:translate-x-0.5 transition-transform">
-                <span>{pro.is_live_google ? 'Tap for contact, map & Google link' : 'Tap for contact, map & reviews'}</span>
+                <span>Tap for contact, map &amp; reviews</span>
                 <ChevronRight className="w-4 h-4" />
               </span>
               {!currentUser && (
@@ -18681,7 +18596,21 @@ function DirectoryProCardItem({
       </div>
     </motion.div>
   );
-}
+}, (prev, next) => {
+  if (prev.isExpanded !== next.isExpanded) return false;
+  if (prev.pro !== next.pro) return false;
+  if (prev.index !== next.index) return false;
+  if (prev.currentUser !== next.currentUser) return false;
+  if (prev.userProfile !== next.userProfile) return false;
+  if (prev.hasRealLocation !== next.hasRealLocation) return false;
+  if (prev.userLocation !== next.userLocation) return false;
+  if (prev.aiResult?.score !== next.aiResult?.score || prev.aiResult?.reason !== next.aiResult?.reason) return false;
+  const prevFav = prev.favoriteProIds?.includes(String(prev.pro.id)) ?? false;
+  const nextFav = next.favoriteProIds?.includes(String(next.pro.id)) ?? false;
+  if (prevFav !== nextFav) return false;
+  if (prev.blockedUsers !== next.blockedUsers || prev.usersWhoBlockedMe !== next.usersWhoBlockedMe) return false;
+  return true;
+});
 
 function ExploreView({ 
   allPros, 
@@ -18699,7 +18628,6 @@ function ExploreView({
   isActive = false,
   favoriteProIds = [],
   onToggleFavoritePro,
-  onRecommendLivePro,
   loading = false
 }: { 
   allPros: Professional[], 
@@ -18717,7 +18645,6 @@ function ExploreView({
   isActive?: boolean,
   favoriteProIds?: string[],
   onToggleFavoritePro?: (proId: string | number) => void,
-  onRecommendLivePro?: (pro: Professional) => void,
   loading?: boolean
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -18760,7 +18687,7 @@ function ExploreView({
 // Jane AI is active with Gemini semantic search and intelligent matching.
 const IS_JANE_AI_PAUSED = false;
 
-const PRO_SYNONYM_GROUPS: { trade: string; googleQuery?: string; keywords: string[]; symptomKeywords?: string[] }[] = [
+const PRO_SYNONYM_GROUPS: { trade: string; keywords: string[]; symptomKeywords?: string[] }[] = [
   {
     trade: 'Plumber',
     keywords: ['plumber', 'plomberie', 'plombier', 'fontanero', 'fontaneria'],
@@ -18783,25 +18710,21 @@ const PRO_SYNONYM_GROUPS: { trade: string; googleQuery?: string; keywords: strin
   },
   {
     trade: 'Physiotherapist',
-    googleQuery: 'physiotherapist',
     keywords: ['physio', 'physiotherapist', 'physiotherapy', 'physiotherapie', 'kine', 'kinesitherapeute', 'kinesitherapie', 'fisioterapeuta', 'fisioterapia', 'fisio', 'reeducation', 'rehabilitation'],
     symptomKeywords: ['back pain', 'lower back', 'mal au dos', 'mal de dos', 'douleur dos', 'douleur au dos', 'dolor de espalda', 'espalda', 'lumbago', 'sciatica', 'sciatique', 'hernie', 'hernia', 'torticolis', 'mal au cou', 'neck pain', 'cervical', 'cervicales', 'entorse', 'tendinite', 'douleur musculaire', 'mal au genou', 'knee pain', 'mal a l epaule', 'shoulder pain']
   },
   {
     trade: 'Osteopath',
-    googleQuery: 'osteopath',
     keywords: ['osteo', 'osteopath', 'osteopathy', 'osteopathe', 'osteopatia', 'osteopathie', 'osteopata'],
     symptomKeywords: ['back pain', 'lower back', 'mal au dos', 'mal de dos', 'douleur dos', 'douleur au dos', 'dolor de espalda', 'lumbago', 'sciatica', 'sciatique', 'hernie', 'hernia', 'torticolis', 'mal au cou', 'neck pain', 'cervical', 'cervicales', 'dos bloque']
   },
   {
     trade: 'Chiropractor',
-    googleQuery: 'chiropractor',
     keywords: ['chiro', 'chiropractor', 'chiropractic', 'chiropracteur', 'quiropractico', 'chiropraxie'],
     symptomKeywords: ['back pain', 'lower back', 'mal au dos', 'mal de dos', 'douleur dos', 'douleur au dos', 'dolor de espalda', 'lumbago', 'sciatica', 'sciatique', 'dos bloque', 'mal au cou', 'neck pain']
   },
   {
     trade: 'Massage Therapist',
-    googleQuery: 'therapeutic massage',
     keywords: ['massage', 'masajista', 'masseur', 'masseuse', 'quiromasajista', 'massage therapist'],
     symptomKeywords: ['mal au dos', 'mal de dos', 'back pain', 'douleur musculaire', 'contracture', 'tensions musculaires']
   },
@@ -18886,23 +18809,19 @@ const PRO_SYNONYM_GROUPS: { trade: string; googleQuery?: string; keywords: strin
   },
   {
     trade: 'Gardener',
-    googleQuery: 'gardener landscaper',
     keywords: ['gardener', 'gardening', 'garden', 'landscaper', 'landscaping', 'jardinier', 'jardinage', 'jardin', 'jardinero', 'jardineria', 'paysagiste', 'paisajista', 'espaces verts', 'poda'],
     symptomKeywords: ['mon jardin', 'faire mon jardin', 'tailler', 'haie', 'haies', 'pelouse', 'gazon', 'tondre', 'arbres', 'plantes', 'lawn', 'hedge', 'pruning', 'cesped', 'arboles', 'plantas', 'potager']
   },
   {
     trade: 'Pool Maintenance',
-    googleQuery: 'pool maintenance',
     keywords: ['pool', 'piscine', 'piscina', 'pisciniste', 'piscinero', 'pool maintenance', 'pool cleaning']
   },
   {
     trade: 'HVAC',
-    googleQuery: 'air conditioning repair',
     keywords: ['hvac', 'air conditioning', 'climatisation', 'clim', 'climatiseur', 'aire acondicionado', 'climatizacion', 'chauffage', 'chauffagiste', 'calefaccion', 'boiler', 'chaudiere', 'caldera']
   },
   {
     trade: 'Handyman',
-    googleQuery: 'handyman',
     keywords: ['handyman', 'bricoleur', 'bricolage', 'manitas', 'homme a tout faire', 'petits travaux', 'home repair', 'maintenance']
   },
   {
@@ -18972,20 +18891,6 @@ function matchesSearchTerm(haystack: string, term: string, allowWordPrefix = fal
     return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, 'i').test(haystack);
   }
   return new RegExp(`(^|[^a-z0-9])${escaped}`, 'i').test(haystack);
-}
-
-// Translates recognized multilingual symptom/trade phrases into a clean Google Maps query when Jane AI is unavailable
-function resolveLocalGoogleQuery(rawQuery: string): string {
-  const cleanStr = rawQuery.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['’]/g, ' ');
-  const matched = PRO_SYNONYM_GROUPS.filter(g => {
-    const allTerms = [...g.keywords, ...(g.symptomKeywords || [])];
-    return allTerms.some(k => matchesSearchTerm(cleanStr, k, k.length >= 5 && !k.includes(' ')));
-  });
-  if (matched.length > 0) {
-    const primary = matched[0];
-    return primary.googleQuery || primary.trade;
-  }
-  return rawQuery.trim();
 }
 
 const SEARCH_LOCATION_TOKENS = new Set([
@@ -19161,33 +19066,6 @@ function computeProSearchScore(pro: any, searchStr: string): number {
   const [isTyping, setIsTyping] = useState(false);
   const [isSearchTakingLonger, setIsSearchTakingLonger] = useState(false);
 
-  // Ephemeral live Google Places fallback state (NEVER cached to localStorage or DB per Google Maps Platform ToS)
-  const [liveGooglePros, setLiveGooglePros] = useState<Professional[]>([]);
-  const [liveGoogleLoading, setLiveGoogleLoading] = useState(false);
-  const [liveGoogleError, setLiveGoogleError] = useState<string | null>(null);
-  const [janeGoogleQuery, setJaneGoogleQuery] = useState<string>('');
-  const [liveGoogleContext, setLiveGoogleContext] = useState<{
-    source: 'jane' | 'category';
-    query: string;
-    displayLabel: string;
-    usedUserLocation: boolean;
-  } | null>(null);
-  const liveGoogleAbortRef = useRef<AbortController | null>(null);
-  const lastLiveGoogleKeyRef = useRef<string>('');
-
-  const clearLiveGoogleResults = useCallback(() => {
-    if (liveGoogleAbortRef.current) {
-      liveGoogleAbortRef.current.abort();
-      liveGoogleAbortRef.current = null;
-    }
-    lastLiveGoogleKeyRef.current = '';
-    setLiveGooglePros([]);
-    setLiveGoogleLoading(false);
-    setLiveGoogleError(null);
-    setLiveGoogleContext(null);
-    setJaneGoogleQuery('');
-  }, []);
-
   // Switch to category search escape hatch
   const switchToCategorySearch = () => {
     if (abortControllerRef.current) {
@@ -19246,7 +19124,6 @@ function computeProSearchScore(pro: any, searchStr: string): number {
       setAiSummaryMessage(null);
       setAiError(null);
       setAiQuery('');
-      clearLiveGoogleResults();
       return;
     }
 
@@ -19270,9 +19147,6 @@ function computeProSearchScore(pro: any, searchStr: string): number {
       }
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
-      }
-      if (liveGoogleAbortRef.current) {
-        liveGoogleAbortRef.current.abort();
       }
       if (searchTimeoutRef.current) {
         clearTimeout(searchTimeoutRef.current);
@@ -19372,7 +19246,6 @@ function computeProSearchScore(pro: any, searchStr: string): number {
     setAiResults(null);
     setAiQuery(trimmed);
     setDeferredSearch(trimmed);
-    clearLiveGoogleResults();
     // Ensure all disciplines matched by Jane (physio, osteo, doctor, etc.) can be displayed
     setSelectedCategory('All');
 
@@ -19518,13 +19391,6 @@ function computeProSearchScore(pro: any, searchStr: string): number {
       setAiResults(resultsDict);
       setAiExactMatch(exactMatch);
       setAiSummaryMessage(summaryMsg);
-
-      // Store Jane's cleaned Google Places query so the unified live-Google fallback effect uses it
-      // whenever 0 directory pros match (never triggers if any local/stored pro matches)
-      const googleQuery = (typeof data.googleSearchQuery === 'string' && data.googleSearchQuery.trim())
-        ? data.googleSearchQuery.trim()
-        : trimmed;
-      setJaneGoogleQuery(googleQuery);
 
       // Save user search in Supabase (Jane professional search)
       searchService.saveSearch(
@@ -20007,412 +19873,7 @@ function computeProSearchScore(pro: any, searchStr: string): number {
       })
     : [];
 
-  // Count how many registered pros exist in the app directory (recommended OR stored Google pros) for the selected category
-  const registeredProsCountInSelectedCategory = useMemo(() => {
-    if (selectedCategory === 'All') return (allPros || []).length;
-    return (allPros || []).filter(pro => {
-      if (!pro) return false;
-      const proCats = [
-        ...(Array.isArray(pro.categories) ? pro.categories : []),
-        ...(typeof pro.category === 'string' ? pro.category.split(',') : [])
-      ].map(c => normalizeCategoryName(String(c)));
-      return proCats.includes(selectedCategory);
-    }).length;
-  }, [allPros, selectedCategory]);
-
-  // Live Google Places fallback fetcher (strictly ephemeral, zero caching, Top 10 weighted by Google rating + review count)
-  const fetchLiveGoogleFallback = useCallback(async ({
-    query,
-    displayLabel,
-    source,
-    categoryLabel,
-    overrideCenter,
-  }: {
-    query: string;
-    displayLabel: string;
-    source: 'jane' | 'category';
-    categoryLabel?: string;
-    overrideCenter?: { lat: number; lng: number } | null;
-  }) => {
-    const cleanQuery = query.trim();
-    if (cleanQuery.length < 2) return;
-
-    if (liveGoogleAbortRef.current) {
-      liveGoogleAbortRef.current.abort();
-    }
-    const controller = new AbortController();
-    liveGoogleAbortRef.current = controller;
-
-    const effectiveUserLoc = overrideCenter || (hasRealLocation && userLocation ? userLocation : null);
-    const useUserLoc = Boolean(effectiveUserLoc);
-    const center = effectiveUserLoc || VALENCIA_MAP_CENTER;
-    const radiusMeters = useUserLoc && maxDistance !== 'All'
-      ? Math.min(50000, Math.max(1000, Math.round(Number(maxDistance) * 1000)))
-      : 25000;
-
-    setLiveGoogleLoading(true);
-    setLiveGoogleError(null);
-    setLiveGooglePros([]);
-    setLiveGoogleContext({
-      source,
-      query: cleanQuery,
-      displayLabel,
-      usedUserLocation: useUserLoc,
-    });
-
-    const applyMappedLivePros = (mappedPros: Professional[]) => {
-      if (controller.signal.aborted) return;
-      setLiveGooglePros(mappedPros);
-      if (mappedPros.length === 0) {
-        setLiveGoogleError(`No live results found on Google Maps for "${displayLabel}" nearby. Try a slightly broader keyword.`);
-        return;
-      }
-      const firstWithCoords = mappedPros.find(p => p.coordinates);
-      if (useUserLoc && effectiveUserLoc) {
-        setMapCenter(effectiveUserLoc);
-        setMapCenterTrigger(prev => prev + 1);
-      } else if (firstWithCoords?.coordinates) {
-        setMapCenter(firstWithCoords.coordinates);
-        setMapCenterTrigger(prev => prev + 1);
-      }
-    };
-
-    try {
-      const textQuery =
-        useUserLoc || cleanQuery.toLowerCase().includes('valencia')
-          ? cleanQuery
-          : `${cleanQuery} Valencia`;
-
-      // Primary path: Official Maps JavaScript API Places API (New) Place.searchByText()
-      // Works directly in the browser with HTTP-referrer-restricted & Demo keys (avoids server-side 403).
-      // Strictly ephemeral: results live only in React state (zero caching per GMP ToS Section 3.2.3).
-      // Docs: https://developers.google.com/maps/documentation/javascript/place-search?utm_campaign=gmp_mcp_codeassist_v1_aistudio
-      const hasBrowserMapsKey = Boolean(GOOGLE_MAPS_KEY) && GOOGLE_MAPS_KEY.length > 10;
-      if (hasBrowserMapsKey) {
-        let placesLib: any = null;
-        const startedAt = Date.now();
-        while (Date.now() - startedAt < 4500) {
-          if (controller.signal.aborted) return;
-          const gMaps = (window as any)?.google?.maps;
-          if (gMaps?.places?.Place?.searchByText) {
-            placesLib = gMaps.places;
-            break;
-          }
-          if (typeof gMaps?.importLibrary === 'function') {
-            try {
-              const imported = await gMaps.importLibrary('places');
-              if (imported?.Place?.searchByText) {
-                placesLib = imported;
-                break;
-              }
-            } catch {
-              // Retry briefly while APIProvider finishes initializing
-            }
-          }
-          await new Promise((resolve) => setTimeout(resolve, 150));
-        }
-
-        if (controller.signal.aborted) return;
-
-        if (placesLib?.Place?.searchByText) {
-          try {
-            const jsRequest: google.maps.places.SearchByTextRequest = {
-              textQuery,
-              fields: [
-                'id',
-                'displayName',
-                'formattedAddress',
-                'location',
-                'nationalPhoneNumber',
-                'internationalPhoneNumber',
-                'websiteURI',
-                'googleMapsURI',
-                'primaryType',
-                'primaryTypeDisplayName',
-                'types',
-                'businessStatus',
-                'rating',
-                'userRatingCount',
-              ],
-              locationBias: {
-                center,
-                radius: Math.min(50000, Math.max(1000, radiusMeters)),
-              },
-              language: 'en',
-              region: 'es',
-              maxResultCount: 20,
-              ...(minRating > 0
-                ? { minRating: Math.min(5, Math.max(0.5, Math.round(minRating * 2) / 2)) }
-                : {}),
-            };
-
-            const sdkResponse = await placesLib.Place.searchByText(jsRequest);
-            if (controller.signal.aborted) return;
-
-            const rawSdkPlaces = Array.isArray(sdkResponse?.places) ? sdkResponse.places : [];
-            const PRIOR_WEIGHT = 15;
-            const PRIOR_MEAN = 4.2;
-            const computeQualityScore = (rating: number | null, count: number) => {
-              if (typeof rating !== 'number' || !Number.isFinite(rating) || count <= 0) return 3.2;
-              return (count / (count + PRIOR_WEIGHT)) * rating + (PRIOR_WEIGHT / (count + PRIOR_WEIGHT)) * PRIOR_MEAN;
-            };
-
-            const rankedPlaces = rawSdkPlaces
-              .filter(
-                (p: any) =>
-                  p &&
-                  p.businessStatus !== 'CLOSED_PERMANENTLY' &&
-                  p.businessStatus !== 'CLOSED_TEMPORARILY' &&
-                  Boolean(typeof p.displayName === 'string' ? p.displayName : p.displayName?.text)
-              )
-              .map((p: any, idx: number) => {
-                const loc = p.location;
-                const lat =
-                  typeof loc?.lat === 'function'
-                    ? loc.lat()
-                    : typeof loc?.lat === 'number'
-                    ? loc.lat
-                    : null;
-                const lng =
-                  typeof loc?.lng === 'function'
-                    ? loc.lng()
-                    : typeof loc?.lng === 'number'
-                    ? loc.lng
-                    : null;
-                const displayName = String(
-                  typeof p.displayName === 'string' ? p.displayName : p.displayName?.text || ''
-                ).trim();
-                const primaryTypeLabel = String(
-                  typeof p.primaryTypeDisplayName === 'string'
-                    ? p.primaryTypeDisplayName
-                    : p.primaryTypeDisplayName?.text || ''
-                ).trim();
-                const ratingNum = typeof p.rating === 'number' && Number.isFinite(p.rating) ? p.rating : null;
-                const reviewCount = typeof p.userRatingCount === 'number' && Number.isFinite(p.userRatingCount) ? p.userRatingCount : 0;
-
-                return {
-                  placeId: String(p.id || `${displayName}-${lat}-${lng}-${idx}`),
-                  name: displayName || 'Local Professional',
-                  primaryTypeLabel,
-                  ratingNum,
-                  reviewCount,
-                  qualityScore: computeQualityScore(ratingNum, reviewCount),
-                  phone: String(p.internationalPhoneNumber || p.nationalPhoneNumber || '').trim(),
-                  website: String(p.websiteURI || '').trim(),
-                  googleMapsUri: String(p.googleMapsURI || '').trim(),
-                  formattedAddress: String(p.formattedAddress || '').trim(),
-                  lat,
-                  lng,
-                };
-              })
-              .sort((a: any, b: any) => {
-                if (b.qualityScore !== a.qualityScore) return b.qualityScore - a.qualityScore;
-                return b.reviewCount - a.reviewCount;
-              })
-              .slice(0, 10);
-
-            const mappedPros: Professional[] = rankedPlaces.map((p: any, idx: number) => ({
-              id: `live-google-${p.placeId || idx}`,
-              name: p.name,
-              category: categoryLabel || p.primaryTypeLabel || displayLabel || 'Local Professional',
-              categories: [categoryLabel || p.primaryTypeLabel || displayLabel || 'Local Professional'],
-              rating: typeof p.ratingNum === 'number' ? Number(p.ratingNum.toFixed(1)) : 0,
-              review_count: p.reviewCount,
-              languages: [],
-              image: '',
-              bio: p.primaryTypeLabel
-                ? `${p.primaryTypeLabel} found live on Google Maps nearby. Not yet reviewed by the MyCityUnlocked community.`
-                : 'Found live on Google Maps nearby. Not yet reviewed by the MyCityUnlocked community.',
-              phone: p.phone || undefined,
-              website: p.website || undefined,
-              location: p.formattedAddress || 'Valencia, Spain',
-              coordinates: typeof p.lat === 'number' && typeof p.lng === 'number'
-                ? { lat: p.lat, lng: p.lng }
-                : undefined,
-              is_recommended: false,
-              is_live_google: true,
-              google_maps_uri: p.googleMapsUri || undefined,
-              place_id: p.placeId || undefined,
-            }));
-
-            applyMappedLivePros(mappedPros);
-            return;
-          } catch (sdkErr: any) {
-            if (controller.signal.aborted) return;
-            const sdkMsg = String(sdkErr?.message || sdkErr || '');
-            const isQuotaErr =
-              /RESOURCE_EXHAUSTED|OVER_QUERY_LIMIT|QuotaExceeded|OverQuota|429/i.test(sdkMsg);
-            if (isQuotaErr) {
-              window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
-              setLiveGoogleError('Live Google Maps search is temporarily paused due to API quota limits.');
-              setLiveGooglePros([]);
-              return;
-            }
-            console.warn('[ExploreView] JS Place.searchByText fallback to server proxy:', sdkMsg);
-          }
-        }
-      }
-
-      // Secondary fallback path: Server-side Places API (New) REST proxy
-      const response = await fetch('/api/google-places/search', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        cache: 'no-store',
-        signal: controller.signal,
-        body: JSON.stringify({
-          query: cleanQuery,
-          center,
-          radiusMeters,
-          languageCode: 'en',
-          zoneQueryHint: useUserLoc ? '' : 'Valencia',
-          minRating: minRating > 0 ? minRating : undefined,
-          rankByQuality: true,
-          limit: 10,
-        }),
-      });
-
-      const data = await response.json().catch(() => ({}));
-
-      if (!response.ok) {
-        if (response.status === 429 && data?.quotaExceeded) {
-          window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
-          setLiveGoogleError('Live Google Maps search is temporarily paused due to API quota limits.');
-        } else if (response.status === 429 && data?.rateLimited) {
-          setLiveGoogleError('Too many live Google searches in a row. Please wait a few seconds and try again.');
-        } else {
-          setLiveGoogleError(data?.error || 'Could not load live Google Maps results right now.');
-        }
-        setLiveGooglePros([]);
-        return;
-      }
-
-      const rawPlaces = Array.isArray(data?.places) ? data.places : [];
-      const mappedPros: Professional[] = rawPlaces.map((p: any, idx: number) => ({
-        id: `live-google-${p.placeId || idx}`,
-        name: p.name || 'Local Professional',
-        category: categoryLabel || p.primaryTypeLabel || displayLabel || 'Local Professional',
-        categories: [categoryLabel || p.primaryTypeLabel || displayLabel || 'Local Professional'],
-        rating: typeof p.liveRating === 'number' ? Number(p.liveRating.toFixed(1)) : 0,
-        review_count: typeof p.liveRatingCount === 'number' ? p.liveRatingCount : 0,
-        languages: [],
-        image: '',
-        bio: p.primaryTypeLabel
-          ? `${p.primaryTypeLabel} found live on Google Maps nearby. Not yet reviewed by the MyCityUnlocked community.`
-          : 'Found live on Google Maps nearby. Not yet reviewed by the MyCityUnlocked community.',
-        phone: p.phone || undefined,
-        website: p.website || undefined,
-        location: p.shortAddress || p.formattedAddress || 'Valencia, Spain',
-        coordinates: typeof p.lat === 'number' && typeof p.lng === 'number'
-          ? { lat: p.lat, lng: p.lng }
-          : undefined,
-        is_recommended: false,
-        is_live_google: true,
-        google_maps_uri: p.googleMapsUri || undefined,
-        place_id: p.placeId || undefined,
-      }));
-
-      applyMappedLivePros(mappedPros);
-    } catch (err: any) {
-      if (err?.name === 'AbortError' || controller.signal.aborted) return;
-      console.error('[ExploreView] Live Google Places fallback error:', err);
-      setLiveGoogleError('Could not load live Google Maps results right now.');
-      setLiveGooglePros([]);
-    } finally {
-      if (!controller.signal.aborted) {
-        setLiveGoogleLoading(false);
-      }
-    }
-  }, [hasRealLocation, userLocation, maxDistance, minRating]);
-
-  // Trigger live Google Places fallback automatically when 0 pros match in our directory:
-  // 1) Selected category with 0 registered pros in the app (0 AI tokens)
-  // 2) Submitted search / Jane query with 0 directory matches (including if Jane AI had a transient error)
-  useEffect(() => {
-    const trimmedSearch = typeof deferredSearch === 'string' ? deferredSearch.trim() : '';
-    const hasSearchText = trimmedSearch !== '';
-
-    // Clear live Google results if local directory matches exist
-    if (filteredPros.length > 0) {
-      if (liveGooglePros.length > 0 || liveGoogleLoading || liveGoogleError) {
-        clearLiveGoogleResults();
-      }
-      return;
-    }
-
-    // Clear live Google results if all filters & searches are cleared
-    if (!hasActiveFilter) {
-      if (liveGooglePros.length > 0 || liveGoogleLoading || liveGoogleError) {
-        clearLiveGoogleResults();
-      }
-      return;
-    }
-
-    // Wait while directory or Jane AI is still loading
-    if (loading || aiLoading) {
-      return;
-    }
-
-    const centerKey = hasRealLocation && userLocation
-      ? `${userLocation.lat.toFixed(3)},${userLocation.lng.toFixed(3)}`
-      : 'valencia';
-
-    // Case 1: Category empty-directory fallback (0 AI tokens — strictly when 0 pros are registered in that category)
-    if (selectedCategory !== 'All' && !hasSearchText) {
-      if (registeredProsCountInSelectedCategory === 0) {
-        const dedupeKey = `cat|${selectedCategory}|${centerKey}|${maxDistance}|${minRating}`;
-        if (lastLiveGoogleKeyRef.current !== dedupeKey) {
-          lastLiveGoogleKeyRef.current = dedupeKey;
-          void fetchLiveGoogleFallback({
-            query: selectedCategory,
-            displayLabel: selectedCategory,
-            source: 'category',
-            categoryLabel: selectedCategory,
-          });
-        }
-      } else if (liveGooglePros.length > 0 || liveGoogleLoading || liveGoogleError) {
-        clearLiveGoogleResults();
-      }
-      return;
-    }
-
-    // Case 2: Jane search fallback — ONLY auto-triggers when Jane AI succeeded (aiResults !== null && !aiError)
-    // and confirmed 0 directory pros match. Never silently bypasses the app directory when Jane AI is unavailable.
-    if (hasSearchText && trimmedSearch.length >= 2 && aiResults !== null && !aiError) {
-      const effectiveQuery = (janeGoogleQuery && janeGoogleQuery.trim()) || resolveLocalGoogleQuery(trimmedSearch);
-      const dedupeKey = `search|${effectiveQuery.toLowerCase()}|${centerKey}|${maxDistance}|${minRating}`;
-      if (lastLiveGoogleKeyRef.current !== dedupeKey) {
-        lastLiveGoogleKeyRef.current = dedupeKey;
-        void fetchLiveGoogleFallback({
-          query: effectiveQuery,
-          displayLabel: trimmedSearch,
-          source: 'jane',
-        });
-      }
-    }
-  }, [
-    selectedCategory,
-    registeredProsCountInSelectedCategory,
-    filteredPros.length,
-    hasActiveFilter,
-    deferredSearch,
-    janeGoogleQuery,
-    aiResults,
-    aiError,
-    loading,
-    aiLoading,
-    hasRealLocation,
-    userLocation,
-    maxDistance,
-    minRating,
-    fetchLiveGoogleFallback,
-    clearLiveGoogleResults,
-    liveGooglePros.length,
-    liveGoogleLoading,
-    liveGoogleError,
-  ]);
-
-  const isShowingLiveGoogle = filteredPros.length === 0 && liveGooglePros.length > 0;
-  const displayedPros = isShowingLiveGoogle ? liveGooglePros : filteredPros;
+  const displayedPros = filteredPros;
 
   return (
     <div className="px-4 sm:px-6 lg:px-8 pt-7 sm:pt-8 lg:pt-10 pb-24 space-y-8 lg:space-y-10 max-w-6xl mx-auto w-full">
@@ -20502,8 +19963,8 @@ function computeProSearchScore(pro: any, searchStr: string): number {
               </div>
             </div>
 
-            {/* AI Error / Blocked search banner (hidden when directory pros already matched or live Google fallback is active) */}
-            {aiError && filteredPros.length === 0 && !isShowingLiveGoogle && !liveGoogleLoading && (
+            {/* AI Error / Blocked search banner (hidden when directory pros already matched) */}
+            {aiError && filteredPros.length === 0 && (
               <div className="p-4 sm:p-5 bg-amber-50/95 border-2 border-amber-200/90 rounded-2xl sm:rounded-3xl shadow-sm text-left space-y-3.5 animate-in fade-in duration-200">
                 <div className="flex items-start gap-3">
                   <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0 mt-0.5 shadow-2xs">
@@ -20548,23 +20009,6 @@ function computeProSearchScore(pro: any, searchStr: string): number {
                     <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
                     <span>Try again</span>
                   </button>
-                  {deferredSearch.trim().length >= 2 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const raw = deferredSearch.trim();
-                        void fetchLiveGoogleFallback({
-                          query: resolveLocalGoogleQuery(raw),
-                          displayLabel: raw,
-                          source: 'jane',
-                        });
-                      }}
-                      className="px-3.5 py-2.5 bg-orange-50 hover:bg-orange-100 text-orange-800 border border-orange-200 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shadow-2xs cursor-pointer active:scale-95"
-                    >
-                      <span className="font-black text-xs leading-none text-orange-600">G</span>
-                      <span>Search Google Maps live</span>
-                    </button>
-                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -20842,7 +20286,7 @@ function computeProSearchScore(pro: any, searchStr: string): number {
         <div className="space-y-6">
 
           {/* Active Search message banner (Placed AFTER map - Clean & Seamless Light Theme) */}
-          {(aiQuery || (typeof deferredSearch === 'string' && deferredSearch.trim() !== '')) && !aiLoading && !(filteredPros.length === 0 && (liveGoogleLoading || isShowingLiveGoogle)) && (
+          {(aiQuery || (typeof deferredSearch === 'string' && deferredSearch.trim() !== '')) && !aiLoading && (
             <motion.div 
               id="ai-search-banner"
               initial={{ opacity: 0, y: 10 }}
@@ -20953,7 +20397,6 @@ function computeProSearchScore(pro: any, searchStr: string): number {
                       setSearchProgress(0);
                       setAiExactMatch(true);
                       setAiError(null);
-                      clearLiveGoogleResults();
                     }}
                     className="px-3.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 active:scale-95 text-xs font-semibold text-slate-700 border border-slate-200 shadow-2xs transition-all cursor-pointer flex items-center gap-1.5"
                   >
@@ -20965,101 +20408,9 @@ function computeProSearchScore(pro: any, searchStr: string): number {
             </motion.div>
           )}
 
-          {/* Live Google Maps Fallback Banner (shown when 0 pros are registered in MyCityUnlocked for this query/category) */}
-          {filteredPros.length === 0 && (liveGoogleLoading || isShowingLiveGoogle || liveGoogleError) && (
-            <motion.div
-              id="live-google-banner"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.25, ease: "easeOut" }}
-              className="scroll-mt-28 p-4 md:p-5 rounded-2xl border border-orange-200/80 bg-orange-50/70 text-slate-900 shadow-xs"
-            >
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div className="flex items-start gap-3.5">
-                  <div className="w-10 h-10 rounded-xl bg-white border border-orange-200/80 text-orange-600 flex items-center justify-center shrink-0 shadow-2xs">
-                    {liveGoogleLoading ? (
-                      <Loader2 className="w-5 h-5 animate-spin text-orange-500" />
-                    ) : (
-                      <span className="font-black text-base leading-none">G</span>
-                    )}
-                  </div>
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-orange-100 text-orange-900 border border-orange-200">
-                        {liveGoogleLoading
-                          ? 'Searching Google Maps Live...'
-                          : isShowingLiveGoogle
-                            ? `Live Google Results · Top ${liveGooglePros.length}`
-                            : 'Live Google Search'}
-                      </span>
-                      <span className="text-[10px] font-semibold text-slate-500">
-                        Powered by Google
-                      </span>
-                    </div>
-                    {liveGoogleLoading ? (
-                      <p className="text-xs sm:text-sm font-medium text-slate-700 leading-relaxed">
-                        No professional is registered in MyCityUnlocked yet for <strong>"{liveGoogleContext?.displayLabel}"</strong>. Looking up the top-rated professionals live on Google Maps {liveGoogleContext?.usedUserLocation ? 'near your location' : 'around Valencia'}...
-                      </p>
-                    ) : isShowingLiveGoogle ? (
-                      <p className="text-xs sm:text-sm font-medium text-slate-800 leading-relaxed">
-                        No professional is registered in our directory yet for <strong>"{liveGoogleContext?.displayLabel}"</strong>. Here are the <strong>Top {liveGooglePros.length} highest-rated</strong> live results from Google Maps {liveGoogleContext?.usedUserLocation ? 'near your location' : 'around Valencia'}.
-                      </p>
-                    ) : (
-                      <p className="text-xs sm:text-sm font-medium text-amber-900 leading-relaxed">
-                        {liveGoogleError}
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 shrink-0 self-start md:self-center">
-                  {!liveGoogleLoading && !hasRealLocation && isShowingLiveGoogle && (
-                    <button
-                      type="button"
-                      onClick={() => requestGeolocation()}
-                      className="px-3.5 py-2 rounded-xl bg-white hover:bg-orange-50 text-orange-700 border border-orange-200 text-xs font-bold transition-all flex items-center gap-1.5 shadow-2xs cursor-pointer"
-                    >
-                      <Navigation className="w-3.5 h-3.5" />
-                      <span>Use my location</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (abortControllerRef.current) {
-                        abortControllerRef.current.abort();
-                        abortControllerRef.current = null;
-                      }
-                      if (typingTimeoutRef.current) {
-                        clearTimeout(typingTimeoutRef.current);
-                        typingTimeoutRef.current = null;
-                      }
-                      setIsTyping(false);
-                      setSearch('');
-                      setAiResults(null);
-                      setAiQuery('');
-                      setDeferredSearch('');
-                      setAiSummaryMessage(null);
-                      setSearchProgress(0);
-                      setAiExactMatch(true);
-                      setAiError(null);
-                      setSelectedCategory('All');
-                      clearLiveGoogleResults();
-                    }}
-                    className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 active:scale-95 text-xs font-semibold text-slate-700 border border-slate-200 shadow-2xs transition-all cursor-pointer flex items-center gap-1.5"
-                  >
-                    <X className="w-3.5 h-3.5 text-slate-400" />
-                    <span>Clear</span>
-                  </button>
-                </div>
-              </div>
-            </motion.div>
-          )}
-
           {/* List View below the map */}
-          <LayoutGroup>
-            <div id="pro-cards-list" className="grid grid-cols-1 md:grid-cols-2 gap-6 scroll-mt-28">
-              {(loading && filteredPros.length === 0) || (liveGoogleLoading && filteredPros.length === 0) ? (
+          <div id="pro-cards-list" className="grid grid-cols-1 md:grid-cols-2 gap-6 scroll-mt-28">
+              {loading && filteredPros.length === 0 ? (
                 <div className="col-span-full">
                   <DirectoryProCardSkeletonGrid count={6} />
                 </div>
@@ -21081,12 +20432,11 @@ function computeProSearchScore(pro: any, searchStr: string): number {
                       usersWhoBlockedMe={usersWhoBlockedMe}
                       onNavigate={onNavigate}
                       onProUpdate={onProUpdate}
-                      aiResult={!pro.is_live_google && aiResults ? aiResults[String(pro.id)] : undefined}
+                      aiResult={aiResults ? aiResults[String(pro.id)] : undefined}
                       userLocation={userLocation}
                       hasRealLocation={hasRealLocation}
                       favoriteProIds={favoriteProIds}
                       onToggleFavoritePro={onToggleFavoritePro}
-                      onRecommendLivePro={onRecommendLivePro}
                     />
                   );
                 })
@@ -21115,8 +20465,7 @@ function computeProSearchScore(pro: any, searchStr: string): number {
 
                 </div>
               )}
-            </div>
-          </LayoutGroup>
+          </div>
         </div>
       </div>
     </div>
@@ -21486,12 +20835,6 @@ function ProfessionalDetailView({
                   <div className="flex items-center gap-1.5 px-3.5 py-1.5 bg-gradient-to-r from-emerald-50 to-teal-50 text-emerald-800 rounded-xl font-bold border border-emerald-200/80 shadow-2xs">
                     <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
                     <span>Recommended by MyCityUnlocked community</span>
-                  </div>
-                )}
-                {pro.is_recommended === false && (
-                  <div className="flex items-center gap-1.5 px-3 py-1.5 bg-orange-50 text-orange-800 rounded-xl font-bold border border-orange-200/80 shadow-2xs">
-                    <span className="font-black text-xs px-1.5 py-0.5 bg-orange-200 rounded text-orange-800">G</span>
-                    <span>Google pro</span>
                   </div>
                 )}
               </div>
