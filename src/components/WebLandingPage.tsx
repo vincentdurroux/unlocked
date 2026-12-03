@@ -49,6 +49,7 @@ import stuffCityBikeImg from '../assets/images/stuff_city_bike_1795643319057.jpg
 import mockProClaraImg from '../assets/images/mock_pro_clara_portrait_1795647753752.jpg';
 import eventSunsetJazzImg from '../assets/images/event_sunset_jazz_1796047962169.jpg';
 import eventArtisanMarketImg from '../assets/images/event_artisan_market_1796047963258.jpg';
+import recommendLocalProImg from '../assets/images/recommend_pro_neighbors_30s_40s_1796321739637.jpg';
 
 const APP_STORE_URL = 'https://apps.apple.com/es/app/mycityunlocked/id6780855463?l=en-GB';
 const GOOGLE_PLAY_URL = 'https://play.google.com/store/apps/details?id=app.mycityunlocked.twa';
@@ -2540,6 +2541,182 @@ const AnimatedMarketplaceChatShowcase = React.memo(function AnimatedMarketplaceC
   );
 });
 
+const RECOMMEND_PRO_EXAMPLES = [
+  {
+    id: 'rec-1',
+    name: 'Soler Garden & Terrace',
+    meta: 'Landscaping · Eixample',
+    quote:
+      'Redesigned our sunny terrace with Mediterranean plants and transparent pricing.',
+    author: 'Shared by Claire B.',
+    accentBg: 'bg-amber-500 text-slate-950',
+    iconFill: 'fill-slate-950',
+  },
+  {
+    id: 'rec-2',
+    name: 'Lucas & Co. Plumbing',
+    meta: 'Home Repairs · Ruzafa',
+    quote:
+      'Arrived within the hour for a kitchen leak with an honest upfront quote.',
+    author: 'Shared by Thomas R.',
+    accentBg: 'bg-brand-navy text-white',
+    iconFill: 'fill-white',
+  },
+];
+
+/**
+ * Isolated memoized Recommend a Pro visual showcasing the sunlit community photo
+ * with two lightly overlapping recommendation cards that gently alternate in focus.
+ * Purely visual (non-clickable).
+ */
+const AnimatedRecommendProShowcase = React.memo(function AnimatedRecommendProShowcase() {
+  const prefersReducedMotion = useReducedMotion();
+  const showcaseRef = useRef<HTMLDivElement | null>(null);
+  const isInView = useInView(showcaseRef, { amount: 0.25 });
+  const [activeIndex, setActiveIndex] = useState<number>(0);
+
+  useEffect(() => {
+    if (prefersReducedMotion || !isInView) return;
+    const timer = window.setInterval(() => {
+      setActiveIndex((prev) => (prev + 1) % RECOMMEND_PRO_EXAMPLES.length);
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [isInView, prefersReducedMotion]);
+
+  return (
+    <div
+      ref={showcaseRef}
+      className="relative pointer-events-none select-none"
+      aria-hidden="true"
+    >
+      {/* Sunlit Community Photo with smooth scroll reveal & subtle breathing zoom */}
+      <motion.div
+        initial={prefersReducedMotion ? false : { opacity: 0, y: 14, scale: 0.985 }}
+        whileInView={{ opacity: 1, y: 0, scale: 1 }}
+        viewport={{ once: true, amount: 0.25 }}
+        transition={{ duration: 0.65, ease: APPLE_EASE }}
+        className="relative h-[220px] sm:h-[255px] rounded-[22px] overflow-hidden border border-amber-200/70 shadow-[0_14px_34px_rgba(10,15,44,0.10)] bg-gradient-to-br from-amber-100 via-amber-50 to-slate-100"
+      >
+        <motion.img
+          src={recommendLocalProImg}
+          alt="Two neighbors in their thirties smiling and chatting outside a sunlit neighborhood cafe street"
+          referrerPolicy="no-referrer"
+          draggable={false}
+          animate={
+            prefersReducedMotion || !isInView
+              ? { scale: 1 }
+              : { scale: [1, 1.03, 1] }
+          }
+          transition={
+            prefersReducedMotion
+              ? { duration: 0 }
+              : { duration: 14, repeat: Infinity, ease: 'easeInOut' }
+          }
+          className="w-full h-full object-cover object-[center_18%] will-change-transform"
+        />
+        <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-slate-950/35 to-transparent" />
+      </motion.div>
+
+      {/* Two Compact Non-Medical Recommendation Examples with alternating spotlight lift */}
+      <div className="relative z-10 -mt-7 sm:-mt-9 px-2.5 sm:px-3.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        {RECOMMEND_PRO_EXAMPLES.map((rec, idx) => {
+          const isHighlighted = !prefersReducedMotion && activeIndex === idx;
+
+          return (
+            <motion.div
+              key={rec.id}
+              initial={prefersReducedMotion ? false : { opacity: 0, y: 20, scale: 0.96 }}
+              whileInView={{ opacity: 1, y: 0, scale: 1 }}
+              viewport={{ once: true, amount: 0.2 }}
+              transition={{
+                ...PRO_SPRING,
+                delay: prefersReducedMotion ? 0 : 0.14 + idx * 0.1,
+              }}
+              className="will-change-transform"
+            >
+              <motion.div
+                animate={
+                  prefersReducedMotion
+                    ? { y: 0, scale: 1 }
+                    : {
+                        y: isHighlighted ? -4 : 0,
+                        scale: isHighlighted ? 1.018 : 0.99,
+                      }
+                }
+                transition={PRO_SPRING}
+                className={`h-full rounded-2xl bg-white border p-3 flex flex-col justify-between gap-2 transition-colors duration-300 will-change-transform ${
+                  isHighlighted
+                    ? 'border-amber-300 shadow-[0_18px_38px_rgba(245,158,11,0.18)]'
+                    : 'border-slate-200/85 shadow-[0_14px_32px_rgba(10,15,44,0.10)]'
+                }`}
+              >
+                <div className="space-y-1.5">
+                  <div className="flex items-start justify-between gap-1.5">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <motion.div
+                        animate={
+                          isHighlighted
+                            ? { scale: [1, 1.16, 1] }
+                            : { scale: 1 }
+                        }
+                        transition={{ duration: 0.45, ease: APPLE_EASE }}
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 will-change-transform ${rec.accentBg}`}
+                      >
+                        <Heart className={`w-3.5 h-3.5 ${rec.iconFill}`} />
+                      </motion.div>
+                      <div className="min-w-0">
+                        <p className="font-display text-[11.5px] font-bold text-brand-navy truncate leading-tight">
+                          {rec.name}
+                        </p>
+                        <p className="text-[10px] font-medium text-slate-500 truncate mt-0.5">
+                          {rec.meta}
+                        </p>
+                      </div>
+                    </div>
+
+                    <motion.span
+                      animate={
+                        isHighlighted
+                          ? { scale: [1, 1.08, 1] }
+                          : { scale: 1 }
+                      }
+                      transition={{ duration: 0.4, delay: 0.08, ease: APPLE_EASE }}
+                      className="inline-flex items-center gap-0.5 text-[9.5px] font-bold text-emerald-700 shrink-0 whitespace-nowrap"
+                    >
+                      <ShieldCheck className="w-3 h-3 text-emerald-600" />
+                      <span>Verified</span>
+                    </motion.span>
+                  </div>
+
+                  <p className="text-[10.5px] text-slate-700 leading-snug line-clamp-2">
+                    &ldquo;{rec.quote}&rdquo;
+                  </p>
+                </div>
+
+                <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between gap-1.5 text-[9.5px] font-medium text-slate-500">
+                  <span className="truncate">{rec.author}</span>
+                  <motion.span
+                    animate={
+                      isHighlighted
+                        ? { opacity: 1, scale: 1.04 }
+                        : { opacity: 0.85, scale: 1 }
+                    }
+                    transition={{ duration: 0.28, ease: APPLE_EASE }}
+                    className="inline-flex items-center gap-0.5 text-amber-700 font-semibold shrink-0 whitespace-nowrap"
+                  >
+                    <CheckCircle2 className="w-2.5 h-2.5 text-amber-600" />
+                    <span>Published</span>
+                  </motion.span>
+                </div>
+              </motion.div>
+            </motion.div>
+          );
+        })}
+      </div>
+    </div>
+  );
+});
+
 export function WebLandingPage({
   allArticles,
   currentUser,
@@ -2547,7 +2724,6 @@ export function WebLandingPage({
   onAddPro,
   onOpenAppMode,
 }: WebLandingPageProps) {
-  const [eventsPreviewFilter, setEventsPreviewFilter] = useState<'all' | 'today' | 'weekend'>('all');
 
   const displayGuides = useMemo(() => {
     const online = allArticles.filter((a) => a.isOnline !== false);
@@ -2815,9 +2991,9 @@ export function WebLandingPage({
     </div>
   );
 
-  // Real EventsView screen layout with clean mockup events
+  // Real EventsView screen layout with clean mockup events (purely visual, non-clickable)
   const renderEventsScreenContent = () => (
-    <div className="space-y-2.5 text-left">
+    <div className="space-y-2.5 text-left pointer-events-none select-none">
       <div className="space-y-0.5">
         <p className="text-[14px] font-bold font-display text-slate-800 tracking-tight leading-tight">
           <span className="text-orange-500">What&apos;s Up</span> in Your City
@@ -2827,16 +3003,12 @@ export function WebLandingPage({
         </p>
       </div>
 
-      <button
-        type="button"
-        onClick={() => onNavigate('events')}
-        className="w-full px-2.5 py-2 bg-slate-50 border border-slate-200/80 rounded-xl flex items-center gap-2 text-left hover:border-orange-300 transition-colors cursor-pointer"
-      >
+      <div className="w-full px-2.5 py-2 bg-slate-50 border border-slate-200/80 rounded-xl flex items-center gap-2 text-left">
         <Search className="w-3.5 h-3.5 text-orange-500 shrink-0" />
         <span className="text-[9.5px] text-slate-400 truncate">
           Search events by name, location, or vibe...
         </span>
-      </button>
+      </div>
 
       <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl">
         {[
@@ -2844,28 +3016,24 @@ export function WebLandingPage({
           { id: 'today' as const, label: 'Today' },
           { id: 'weekend' as const, label: 'Weekend' },
         ].map((opt) => (
-          <button
+          <div
             key={opt.id}
-            type="button"
-            onClick={() => setEventsPreviewFilter(opt.id)}
-            className={`flex-1 py-1 text-[9.5px] font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-              eventsPreviewFilter === opt.id
+            className={`flex-1 py-1 text-center text-[9.5px] font-semibold rounded-lg whitespace-nowrap ${
+              opt.id === 'all'
                 ? 'bg-white text-orange-600 shadow-2xs'
-                : 'text-slate-600 hover:text-brand-navy'
+                : 'text-slate-600'
             }`}
           >
             {opt.label}
-          </button>
+          </div>
         ))}
       </div>
 
       <div className="space-y-2">
         {MOCK_EVENTS.map((ev) => (
-          <button
+          <div
             key={ev.id}
-            type="button"
-            onClick={() => onNavigate('events')}
-            className="w-full text-left rounded-2xl border border-slate-100 hover:border-orange-200 bg-white overflow-hidden transition-colors cursor-pointer p-2 space-y-1.5"
+            className="w-full text-left rounded-2xl border border-slate-100 bg-white overflow-hidden p-2 space-y-1.5"
           >
             <div className="relative h-20 w-full rounded-xl overflow-hidden bg-orange-50">
               <img
@@ -2888,7 +3056,7 @@ export function WebLandingPage({
                 <span className="truncate">{ev.location}</span>
               </p>
             </div>
-          </button>
+          </div>
         ))}
       </div>
     </div>
@@ -3007,44 +3175,74 @@ export function WebLandingPage({
         </div>
       </section>
 
-      {/* 2b. Compact Community Callout: Recommend a Pro */}
-      <section id="section-recommend-pro" className="py-6 sm:py-10">
+      {/* 2b. Community Callout: Recommend a Pro */}
+      <section id="section-recommend-pro" className="py-8 sm:py-12">
         <div className="max-w-[1200px] mx-auto px-6 sm:px-8 xl:px-10">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, amount: 0.3 }}
+            viewport={{ once: true, amount: 0.25 }}
             transition={{ duration: 0.6, ease: APPLE_EASE }}
-            className="rounded-[28px] bg-gradient-to-br from-amber-50/80 via-white to-blue-50/40 border border-amber-200/75 px-6 py-6 sm:px-9 sm:py-8 flex flex-col md:flex-row md:items-center md:justify-between gap-6"
+            className="rounded-[30px] bg-gradient-to-br from-amber-50/75 via-white to-slate-50/80 border border-amber-200/75 p-6 sm:p-8 lg:p-10"
           >
-            <div className="flex items-start gap-4 max-w-2xl">
-              <div className="w-11 h-11 rounded-2xl bg-amber-100/90 border border-amber-200/80 text-amber-700 flex items-center justify-center shrink-0 mt-0.5">
-                <UserPlus className="w-5 h-5" />
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+              {/* Left Copy & Action */}
+              <div className="lg:col-span-6 flex flex-col justify-center gap-6">
+                <div className="space-y-2.5">
+                  <h3 className="font-display text-2xl sm:text-[28px] font-bold tracking-tight text-brand-navy leading-[1.18] [text-wrap:balance]">
+                    <LetterReveal
+                      segments={[
+                        { text: 'Know a great local pro? ' },
+                        { text: 'Share them with the community.', className: 'text-amber-600' },
+                      ]}
+                    />
+                  </h3>
+                  <motion.p
+                    initial={{ opacity: 0, y: 12 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true, amount: 0.3 }}
+                    transition={{ duration: 0.55, delay: 0.14, ease: APPLE_EASE }}
+                    className="text-sm sm:text-base text-slate-600 leading-relaxed max-w-[46ch]"
+                  >
+                    Your recommendation helps newcomers and neighbors find trusted local pros they can count on—from landscapers to plumbers to doctors, lawyers, and everyone in between.
+                  </motion.p>
+                </div>
+
+                <motion.div
+                  initial={{ opacity: 0, y: 12 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.3 }}
+                  transition={{ duration: 0.55, delay: 0.22, ease: APPLE_EASE }}
+                  className="space-y-4"
+                >
+                  <p className="text-xs font-medium text-slate-500">
+                    Takes under 60 seconds <span aria-hidden="true">·</span> Reviewed before publishing <span aria-hidden="true">·</span> Free for everyone
+                  </p>
+
+                  <div className="flex flex-wrap items-center gap-3.5 pt-0.5">
+                    <span className="text-sm font-semibold text-brand-navy">
+                      Your turn to share a local gem!
+                    </span>
+                    <motion.button
+                      type="button"
+                      onClick={onAddPro}
+                      whileHover={{ y: -1 }}
+                      whileTap={{ scale: 0.98 }}
+                      transition={{ duration: 0.16, ease: APPLE_EASE }}
+                      className="relative overflow-hidden inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2"
+                    >
+                      <UserPlus className="w-4 h-4 shrink-0" />
+                      <span>Recommend a Pro</span>
+                      <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />
+                    </motion.button>
+                  </div>
+                </motion.div>
               </div>
 
-              <div className="space-y-1.5">
-                <h3 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-brand-navy leading-snug [text-wrap:balance]">
-                  Know a great local pro?{' '}
-                  <span className="text-amber-600">Share them with the community.</span>
-                </h3>
-                <p className="text-sm sm:text-[15px] text-slate-600 leading-relaxed">
-                  Your recommendation helps newcomers and neighbors find trusted local pros they can count on—from landscapers to plumbers to doctors, lawyers, and everyone in between.
-                </p>
-                <p className="text-xs font-medium text-slate-500 pt-0.5">
-                  Takes under 60 seconds <span aria-hidden="true">·</span> Reviewed before publishing <span aria-hidden="true">·</span> Free for everyone
-                </p>
+              {/* Right Visual: Animated Community Photo + Non-Clickable Recommendation Cards */}
+              <div className="lg:col-span-6">
+                <AnimatedRecommendProShowcase />
               </div>
-            </div>
-
-            <div className="shrink-0">
-              <button
-                type="button"
-                onClick={onAddPro}
-                className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2"
-              >
-                <span>Recommend a Pro</span>
-                <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />
-              </button>
             </div>
           </motion.div>
         </div>
@@ -3055,9 +3253,9 @@ export function WebLandingPage({
         <div className="max-w-[1200px] mx-auto px-6 sm:px-8 xl:px-10">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-center">
             <div className="lg:col-span-7 order-2 lg:order-1">
-              <div className="relative mx-auto max-w-[600px] pt-2 pb-4 sm:pb-24">
+              <div className="relative mx-auto max-w-[600px] pt-2 pb-4 sm:pb-24 pointer-events-none select-none">
                 {/* Back Events app screen shifted slightly right so Weekend Highlights overlaps cleanly in the lower-left corner */}
-                <div className="relative z-10 sm:translate-x-16 lg:translate-x-20">
+                <div className="relative z-10 sm:translate-x-16 lg:translate-x-20 pointer-events-none">
                   <motion.div
                     initial={{ opacity: 0, y: 28 }}
                     whileInView={{ opacity: 1, y: 0 }}
@@ -3067,7 +3265,8 @@ export function WebLandingPage({
                     <AppScreenFrame
                       idSuffix="events"
                       activeTab="events"
-                      onTabClick={handleScreenNav}
+                      disableScroll
+                      nonInteractive
                     >
                       {renderEventsScreenContent()}
                     </AppScreenFrame>

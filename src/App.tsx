@@ -1223,6 +1223,9 @@ interface Professional {
   top_qualities?: string[];
   has_filled_form?: boolean;
   categories?: string[];
+  is_live_google?: boolean;
+  google_maps_uri?: string;
+  place_id?: string;
 }
 
 export interface Event {
@@ -6104,6 +6107,20 @@ export default function App() {
                     isActive={activeView === 'explore'}
                     favoriteProIds={favoriteProIds}
                     onToggleFavoritePro={toggleFavoritePro}
+                    onRecommendLivePro={(livePro) => {
+                      if (!currentUser) {
+                        handleNavigate('login');
+                        return;
+                      }
+                      setProName(livePro.name || '');
+                      setProCompany(livePro.company_name || '');
+                      setProCategory(livePro.category || '');
+                      setProPhone(livePro.phone || '');
+                      setProEmail('');
+                      setProError(null);
+                      setRecommendationSent(false);
+                      setShowAddPro(true);
+                    }}
                   />
               </motion.div>
               {activeView === 'events' && (
@@ -17681,7 +17698,9 @@ function ProMap({
                         "w-6.5 h-6.5 rounded-full border-2 border-white flex items-center justify-center relative transition-transform duration-200 group-hover/pin:scale-110",
                         isRecommended
                           ? "bg-[#0038FF] shadow-[0_6px_16px_rgba(0,56,255,0.32)]"
-                          : "bg-slate-400 shadow-[0_4px_12px_rgba(10,15,44,0.22)]"
+                          : pro.is_live_google
+                            ? "bg-orange-500 shadow-[0_5px_14px_rgba(249,115,22,0.34)]"
+                            : "bg-slate-400 shadow-[0_4px_12px_rgba(10,15,44,0.22)]"
                       )}
                     >
                       <span className="text-[10px] font-bold text-white leading-none tabular-nums">
@@ -17691,17 +17710,26 @@ function ProMap({
                         aria-hidden="true"
                         className={cn(
                           "absolute -bottom-[5px] left-1/2 -translate-x-1/2 w-0 h-0 border-l-[4.5px] border-r-[4.5px] border-t-[5.5px] border-l-transparent border-r-transparent",
-                          isRecommended ? "border-t-[#0038FF]" : "border-t-slate-400"
+                          isRecommended
+                            ? "border-t-[#0038FF]"
+                            : pro.is_live_google
+                              ? "border-t-orange-500"
+                              : "border-t-slate-400"
                         )}
                       />
                     </div>
                   </div>
 
-                  {isSignedIn && !isRecommended && (
-                    <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-2 py-1 bg-white rounded-lg shadow-xl border border-slate-100 whitespace-nowrap opacity-0 group-hover/pin:opacity-100 transition-opacity pointer-events-none z-50">
+                  {!isRecommended && (isSignedIn || pro.is_live_google) && (
+                    <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-2.5 py-1.5 bg-white rounded-lg shadow-xl border border-slate-100 whitespace-nowrap opacity-0 group-hover/pin:opacity-100 transition-opacity pointer-events-none z-50">
                       <p className="text-[10px] font-bold text-brand-navy">{pro.name}</p>
                       {pro.company_name && (
                         <p className="text-[9px] text-slate-600 font-medium italic">{pro.company_name}</p>
+                      )}
+                      {pro.is_live_google && pro.rating > 0 && (
+                        <p className="text-[9px] text-amber-600 font-bold mt-0.5">
+                          ★ {pro.rating.toFixed(1)} {pro.review_count ? `(${pro.review_count}) · Google` : '· Google'}
+                        </p>
                       )}
                       <p className="text-[8px] text-slate-400 font-medium whitespace-nowrap mt-0.5">Touch to see details</p>
                     </div>
@@ -17814,7 +17842,8 @@ function DirectoryProCardItem({
   userLocation,
   hasRealLocation,
   favoriteProIds = [],
-  onToggleFavoritePro
+  onToggleFavoritePro,
+  onRecommendLivePro
 }: {
   key?: React.Key;
   pro: Professional;
@@ -17832,6 +17861,7 @@ function DirectoryProCardItem({
   hasRealLocation: boolean;
   favoriteProIds?: string[];
   onToggleFavoritePro?: (proId: string | number) => void;
+  onRecommendLivePro?: (pro: Professional) => void;
 }) {
   const [localReviews, setLocalReviews] = useState<any[]>([]);
   const [reviewCarouselIndex, setReviewCarouselIndex] = useState(0);
@@ -17876,7 +17906,7 @@ function DirectoryProCardItem({
   };
 
   useEffect(() => {
-    if (!isExpanded) return;
+    if (!isExpanded || pro.is_live_google) return;
 
     setIsWritingReview(false);
     setReviewSuccess(false);
@@ -18061,7 +18091,9 @@ function DirectoryProCardItem({
               type="button"
               onClick={async (e) => {
                 e.stopPropagation();
-                const shareUrl = `${window.location.origin}${window.location.pathname}?proId=${pro.id}`;
+                const shareUrl = pro.is_live_google && pro.google_maps_uri
+                  ? pro.google_maps_uri
+                  : `${window.location.origin}${window.location.pathname}?proId=${pro.id}`;
                 const shareData = {
                   title: pro.name,
                   url: shareUrl
@@ -18097,7 +18129,7 @@ function DirectoryProCardItem({
                 <ShareIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               )}
             </button>
-            {onToggleFavoritePro && (
+            {!pro.is_live_google && onToggleFavoritePro && (
               <button
                 type="button"
                 onClick={(e) => {
@@ -18119,7 +18151,9 @@ function DirectoryProCardItem({
               "w-8 h-8 text-white rounded-full flex items-center justify-center text-[10px] font-black shadow-lg transition-transform group-hover:scale-110 shrink-0",
               pro.is_recommended !== false 
                 ? "bg-brand-blue shadow-brand-blue/20"
-                : "bg-slate-400 shadow-slate-400/20"
+                : pro.is_live_google
+                  ? "bg-orange-500 shadow-orange-500/20"
+                  : "bg-slate-400 shadow-slate-400/20"
             )}>
               {index + 1}
             </div>
@@ -18173,10 +18207,10 @@ function DirectoryProCardItem({
               </div>
             )}
             {pro.is_recommended === false && (
-              <div className="pt-1">
+              <div className="pt-1 flex flex-wrap items-center gap-1.5">
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-orange-50 text-orange-700 rounded-full text-[10px] font-bold border border-orange-200/60 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
                   <span className="font-black text-[10px]">G</span>
-                  <span>Google pro</span>
+                  <span>{pro.is_live_google ? 'Live from Google Maps' : 'Google pro'}</span>
                 </span>
               </div>
             )}
@@ -18305,7 +18339,9 @@ function DirectoryProCardItem({
                         type="button"
                         onClick={async (e) => {
                           e.stopPropagation();
-                          const shareUrl = `${window.location.origin}${window.location.pathname}?proId=${pro.id}`;
+                          const shareUrl = pro.is_live_google && pro.google_maps_uri
+                            ? pro.google_maps_uri
+                            : `${window.location.origin}${window.location.pathname}?proId=${pro.id}`;
                           const shareData = {
                             title: pro.name,
                             url: shareUrl
@@ -18411,6 +18447,21 @@ function DirectoryProCardItem({
                       </a>
                     </div>
                   )}
+                  {pro.google_maps_uri && (
+                    <div className="flex items-start gap-3 min-w-0 pt-1">
+                      <div className="w-8 h-8 rounded-xl bg-orange-50 border border-orange-200/80 flex items-center justify-center shrink-0 text-orange-600 shadow-2xs mt-0.5">
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </div>
+                      <a
+                        href={pro.google_maps_uri}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-sm text-orange-700 hover:text-orange-800 hover:underline transition-colors font-semibold min-w-0 pt-1"
+                      >
+                        Open on Google Maps
+                      </a>
+                    </div>
+                  )}
                 </div>
 
                 <div className={cn("space-y-3", !currentUser && "filter blur-[6px] select-none pointer-events-none")}>
@@ -18449,7 +18500,45 @@ function DirectoryProCardItem({
                 )}
               </div>
 
-              {/* Testimonials Section */}
+              {/* Testimonials Section or Live Google Community CTA */}
+              {pro.is_live_google ? (
+                <div className="space-y-4 pt-2">
+                  <div className="p-4 sm:p-5 rounded-2xl bg-orange-50/60 border border-orange-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <p className="text-xs font-bold text-slate-900">Have you personally used {pro.name}?</p>
+                      <p className="text-xs text-slate-600 leading-relaxed">
+                        This listing is shown live from Google Maps and isn&apos;t in the MyCityUnlocked community directory yet.
+                      </p>
+                    </div>
+                    {onRecommendLivePro && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onRecommendLivePro(pro);
+                        }}
+                        className="px-4 py-2.5 bg-brand-blue hover:bg-[#0958d9] text-white rounded-xl text-xs font-bold transition-all shadow-sm active:scale-95 shrink-0 flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        <span>Recommend this pro</span>
+                      </button>
+                    )}
+                  </div>
+                  <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleExpand();
+                      }}
+                      className="w-full sm:w-auto px-6 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-2xl font-bold text-xs flex items-center justify-center gap-2 transition-all active:scale-95 shadow-xs cursor-pointer"
+                    >
+                      <ChevronUp className="w-4 h-4 text-slate-500" />
+                      <span>Close details</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
               <div className="space-y-4 pt-2">
                 <div className="flex items-center justify-between">
                   <h5 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Testimonials ({localReviews.length})</h5>
@@ -18569,6 +18658,7 @@ function DirectoryProCardItem({
                   </button>
                 </div>
               </div>
+              )}
               </div>
               </motion.div>
             )}
@@ -18577,7 +18667,7 @@ function DirectoryProCardItem({
           {!isExpanded && (
             <div className="pt-2 flex items-center justify-between">
               <span className="text-xs font-bold text-brand-blue flex items-center gap-1.5 group-hover:translate-x-0.5 transition-transform">
-                <span>Tap for contact, map & reviews</span>
+                <span>{pro.is_live_google ? 'Tap for contact, map & Google link' : 'Tap for contact, map & reviews'}</span>
                 <ChevronRight className="w-4 h-4" />
               </span>
               {!currentUser && (
@@ -18609,6 +18699,7 @@ function ExploreView({
   isActive = false,
   favoriteProIds = [],
   onToggleFavoritePro,
+  onRecommendLivePro,
   loading = false
 }: { 
   allPros: Professional[], 
@@ -18626,6 +18717,7 @@ function ExploreView({
   isActive?: boolean,
   favoriteProIds?: string[],
   onToggleFavoritePro?: (proId: string | number) => void,
+  onRecommendLivePro?: (pro: Professional) => void,
   loading?: boolean
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -18668,58 +18760,80 @@ function ExploreView({
 // Jane AI is active with Gemini semantic search and intelligent matching.
 const IS_JANE_AI_PAUSED = false;
 
-const PRO_SYNONYM_GROUPS: { trade: string; keywords: string[] }[] = [
+const PRO_SYNONYM_GROUPS: { trade: string; googleQuery?: string; keywords: string[]; symptomKeywords?: string[] }[] = [
   {
     trade: 'Plumber',
-    keywords: ['plumber', 'plomberie', 'plombier', 'fontanero', 'fontaneria', 'leak', 'fuite', 'fuga', 'pipe', 'tuyau', 'canalisation', 'chauffe-eau', 'robinet']
+    keywords: ['plumber', 'plomberie', 'plombier', 'fontanero', 'fontaneria'],
+    symptomKeywords: ['leak', 'fuite', 'fuite d eau', 'fuite eau', 'water leak', 'fuga', 'fuga de agua', 'pipe', 'tuyau', 'canalisation', 'chauffe-eau', 'chauffe eau', 'robinet', 'evier bouche', 'toilette bouchee']
   },
   {
     trade: 'Electrician',
-    keywords: ['electrician', 'electricite', 'electricien', 'electricista', 'power', 'courant', 'wiring', 'tableau', 'panne', 'electric']
+    keywords: ['electrician', 'electricite', 'electricien', 'electricista', 'electric'],
+    symptomKeywords: ['power outage', 'panne electrique', 'panne courant', 'courant', 'wiring', 'tableau electrique', 'court circuit']
   },
   {
     trade: 'Doctor',
-    keywords: ['doctor', 'medecin', 'medico', 'generaliste', 'gp', 'physician', 'sante', 'salud', 'clinic', 'clinique']
+    keywords: ['doctor', 'medecin', 'medico', 'generaliste', 'general practitioner', 'gp', 'physician', 'clinic', 'clinique', 'clinica'],
+    symptomKeywords: ['fievre', 'fever', 'malade', 'sick', 'mal de tete', 'mal a la tete', 'headache', 'migraine', 'mal au ventre', 'stomach pain', 'grippe', 'flu', 'sante', 'salud']
   },
   {
     trade: 'Dentist',
-    keywords: ['dentist', 'dentiste', 'dentista', 'dental', 'teeth', 'dents', 'dientes', 'orthodontist', 'orthodontiste', 'ortodoncista', 'carie', 'implant']
+    keywords: ['dentist', 'dentiste', 'dentista', 'dental', 'orthodontist', 'orthodontiste', 'ortodoncista', 'implant'],
+    symptomKeywords: ['teeth', 'dents', 'dientes', 'mal aux dents', 'mal de dents', 'rage de dent', 'toothache', 'tooth pain', 'dolor de muelas', 'carie', 'cavity']
   },
   {
     trade: 'Physiotherapist',
-    keywords: ['physio', 'physiotherapist', 'physiotherapie', 'kine', 'kinesitherapeute', 'fisioterapeuta', 'fisioterapia', 'back pain', 'mal de dos', 'dolor de espalda', 'lumbago', 'sciatica', 'sciatique', 'hernie', 'reeducation', 'rehabilitation']
+    googleQuery: 'physiotherapist',
+    keywords: ['physio', 'physiotherapist', 'physiotherapy', 'physiotherapie', 'kine', 'kinesitherapeute', 'kinesitherapie', 'fisioterapeuta', 'fisioterapia', 'fisio', 'reeducation', 'rehabilitation'],
+    symptomKeywords: ['back pain', 'lower back', 'mal au dos', 'mal de dos', 'douleur dos', 'douleur au dos', 'dolor de espalda', 'espalda', 'lumbago', 'sciatica', 'sciatique', 'hernie', 'hernia', 'torticolis', 'mal au cou', 'neck pain', 'cervical', 'cervicales', 'entorse', 'tendinite', 'douleur musculaire', 'mal au genou', 'knee pain', 'mal a l epaule', 'shoulder pain']
   },
   {
     trade: 'Osteopath',
-    keywords: ['osteo', 'osteopath', 'osteopathe', 'osteopatia', 'osteopathie']
+    googleQuery: 'osteopath',
+    keywords: ['osteo', 'osteopath', 'osteopathy', 'osteopathe', 'osteopatia', 'osteopathie', 'osteopata'],
+    symptomKeywords: ['back pain', 'lower back', 'mal au dos', 'mal de dos', 'douleur dos', 'douleur au dos', 'dolor de espalda', 'lumbago', 'sciatica', 'sciatique', 'hernie', 'hernia', 'torticolis', 'mal au cou', 'neck pain', 'cervical', 'cervicales', 'dos bloque']
   },
   {
     trade: 'Chiropractor',
-    keywords: ['chiro', 'chiropractor', 'chiropracteur', 'quiropractico', 'chiropraxie']
+    googleQuery: 'chiropractor',
+    keywords: ['chiro', 'chiropractor', 'chiropractic', 'chiropracteur', 'quiropractico', 'chiropraxie'],
+    symptomKeywords: ['back pain', 'lower back', 'mal au dos', 'mal de dos', 'douleur dos', 'douleur au dos', 'dolor de espalda', 'lumbago', 'sciatica', 'sciatique', 'dos bloque', 'mal au cou', 'neck pain']
+  },
+  {
+    trade: 'Massage Therapist',
+    googleQuery: 'therapeutic massage',
+    keywords: ['massage', 'masajista', 'masseur', 'masseuse', 'quiromasajista', 'massage therapist'],
+    symptomKeywords: ['mal au dos', 'mal de dos', 'back pain', 'douleur musculaire', 'contracture', 'tensions musculaires']
   },
   {
     trade: 'Lawyer',
-    keywords: ['lawyer', 'avocat', 'abogado', 'legal', 'juridique', 'notaire', 'notary', 'notario', 'gestor', 'gestoria', 'visas', 'visa', 'nie', 'padron', 'residencia', 'immigration', 'juriste', 'contrat']
+    keywords: ['lawyer', 'avocat', 'abogado', 'legal', 'juridique', 'notaire', 'notary', 'notario', 'gestor', 'gestoria', 'juriste'],
+    symptomKeywords: ['visas', 'visa', 'nie', 'padron', 'residencia', 'immigration', 'contrat', 'divorce', 'bail']
   },
   {
     trade: 'Accountant',
-    keywords: ['accountant', 'comptable', 'contable', 'fiscal', 'tax', 'accounting', 'taxes', 'impots', 'declaration', 'tva', 'iva', 'autonomo', 'bilan']
+    keywords: ['accountant', 'comptable', 'contable', 'fiscal', 'tax advisor', 'accounting'],
+    symptomKeywords: ['taxes', 'impots', 'declaration', 'tva', 'iva', 'autonomo', 'bilan']
   },
   {
     trade: 'Psychologist',
-    keywords: ['psychologist', 'psychologue', 'psicologo', 'therapist', 'therapeute', 'terapeuta', 'therapy', 'therapie', 'mental health', 'counseling', 'anxiete', 'burnout', 'depression', 'stress']
+    keywords: ['psychologist', 'psychologue', 'psicologo', 'therapist', 'therapeute', 'terapeuta', 'therapy', 'therapie', 'counseling', 'counselor'],
+    symptomKeywords: ['mental health', 'anxiete', 'anxiety', 'burnout', 'depression', 'stress', 'angoisse']
   },
   {
     trade: 'Locksmith',
-    keywords: ['locksmith', 'serrurier', 'cerrajero', 'lock', 'serrure', 'cerradura', 'keys', 'cles', 'llaves', 'porte']
+    keywords: ['locksmith', 'serrurier', 'cerrajero', 'serrurerie', 'cerrajeria'],
+    symptomKeywords: ['serrure', 'cerradura', 'porte claquee', 'cle perdue', 'locked out', 'lost keys', 'keys', 'cles', 'llaves']
   },
   {
     trade: 'Mechanic',
-    keywords: ['mechanic', 'mecanicien', 'mecanico', 'garage', 'car', 'voiture', 'coche', 'auto', 'vehicule', 'pneu', 'vidange', 'frein']
+    keywords: ['mechanic', 'mecanicien', 'mecanico', 'garage', 'taller mecanico', 'auto repair'],
+    symptomKeywords: ['voiture', 'coche', 'vehicule', 'pneu', 'vidange', 'frein', 'car repair']
   },
   {
     trade: 'Painter',
-    keywords: ['painter', 'peintre', 'pintor', 'painting', 'peinture', 'pintura', 'peindre', 'facade']
+    keywords: ['painter', 'peintre', 'pintor', 'painting', 'peinture', 'pintura'],
+    symptomKeywords: ['peindre', 'facade', 'repeindre']
   },
   {
     trade: 'Cleaner',
@@ -18727,41 +18841,152 @@ const PRO_SYNONYM_GROUPS: { trade: string; keywords: string[] }[] = [
   },
   {
     trade: 'Real Estate',
-    keywords: ['real estate', 'immobilier', 'inmobiliaria', 'agent immobilier', 'realtor', 'apartment', 'flat', 'housing', 'logement', 'piso', 'location', 'achat', 'agence immobiliere']
+    keywords: ['real estate', 'immobilier', 'inmobiliaria', 'agent immobilier', 'realtor', 'agence immobiliere'],
+    symptomKeywords: ['apartment', 'flat', 'housing', 'logement', 'piso', 'appartement']
   },
   {
     trade: 'Architect',
-    keywords: ['architect', 'architecte', 'arquitecto', 'renovation', 'construction', 'reforme', 'reforma', 'travaux', 'chantier']
+    keywords: ['architect', 'architecte', 'arquitecto', 'renovation', 'construction', 'reforma', 'contractor'],
+    symptomKeywords: ['travaux', 'chantier', 'reforme']
   },
   {
     trade: 'Veterinarian',
-    keywords: ['veterinarian', 'vet', 'veterinaire', 'veterinario', 'pets', 'animals', 'dog', 'cat', 'chien', 'chat', 'perro', 'gato', 'animaux']
+    keywords: ['veterinarian', 'vet', 'veterinaire', 'veterinario', 'veterinaria'],
+    symptomKeywords: ['pets', 'animals', 'dog', 'cat', 'chien', 'chat', 'perro', 'gato', 'animaux']
   },
   {
     trade: 'Hairdresser',
-    keywords: ['hairdresser', 'coiffeur', 'coiffeuse', 'peluquero', 'peluqueria', 'hair', 'cheveux', 'pelo', 'barber', 'barbier', 'barbero', 'beauty', 'esthetique', 'estetica', 'ongles', 'nails']
+    keywords: ['hairdresser', 'hair salon', 'coiffeur', 'coiffeuse', 'peluquero', 'peluqueria', 'barber', 'barbier', 'barbero', 'estetica', 'esthetique', 'nail salon'],
+    symptomKeywords: ['cheveux', 'pelo', 'coupe de cheveux', 'haircut', 'ongles', 'nails']
   },
   {
     trade: 'Trainer',
-    keywords: ['trainer', 'coach', 'fitness', 'sport', 'personal trainer', 'gym', 'musculation', 'yoga', 'pilates']
+    keywords: ['trainer', 'personal trainer', 'coach sportif', 'fitness', 'yoga', 'pilates', 'gym'],
+    symptomKeywords: ['musculation', 'sport']
   },
   {
     trade: 'Pediatrician',
-    keywords: ['pediatrician', 'pediatre', 'pediatra', 'child', 'children', 'enfant', 'bebe', 'baby']
+    keywords: ['pediatrician', 'pediatre', 'pediatra'],
+    symptomKeywords: ['child', 'children', 'enfant', 'bebe', 'baby']
   },
   {
     trade: 'Gynecologist',
-    keywords: ['gynecologist', 'gynecologue', 'ginecologo', 'sage-femme', 'matrona', 'grossesse', 'maternite', 'accouchement']
+    keywords: ['gynecologist', 'gynecologue', 'ginecologo', 'sage-femme', 'sage femme', 'matrona'],
+    symptomKeywords: ['grossesse', 'maternite', 'accouchement', 'pregnancy']
   },
   {
     trade: 'Dermatologist',
-    keywords: ['dermatologist', 'dermatologue', 'dermatologo', 'skin', 'peau', 'piel', 'eczema', 'acne']
+    keywords: ['dermatologist', 'dermatologue', 'dermatologo'],
+    symptomKeywords: ['skin', 'peau', 'piel', 'eczema', 'acne']
   },
   {
     trade: 'Ophthalmologist',
-    keywords: ['ophthalmologist', 'ophtalmologue', 'oftalmologo', 'yeux', 'ojos', 'eyes', 'vue', 'vision', 'lunettes', 'optometrist', 'opticien']
+    keywords: ['ophthalmologist', 'ophtalmologue', 'oftalmologo', 'optometrist', 'opticien', 'optica'],
+    symptomKeywords: ['yeux', 'ojos', 'eyes', 'vue', 'vision', 'lunettes', 'glasses']
+  },
+  {
+    trade: 'Gardener',
+    googleQuery: 'gardener landscaper',
+    keywords: ['gardener', 'gardening', 'garden', 'landscaper', 'landscaping', 'jardinier', 'jardinage', 'jardin', 'jardinero', 'jardineria', 'paysagiste', 'paisajista', 'espaces verts', 'poda'],
+    symptomKeywords: ['mon jardin', 'faire mon jardin', 'tailler', 'haie', 'haies', 'pelouse', 'gazon', 'tondre', 'arbres', 'plantes', 'lawn', 'hedge', 'pruning', 'cesped', 'arboles', 'plantas', 'potager']
+  },
+  {
+    trade: 'Pool Maintenance',
+    googleQuery: 'pool maintenance',
+    keywords: ['pool', 'piscine', 'piscina', 'pisciniste', 'piscinero', 'pool maintenance', 'pool cleaning']
+  },
+  {
+    trade: 'HVAC',
+    googleQuery: 'air conditioning repair',
+    keywords: ['hvac', 'air conditioning', 'climatisation', 'clim', 'climatiseur', 'aire acondicionado', 'climatizacion', 'chauffage', 'chauffagiste', 'calefaccion', 'boiler', 'chaudiere', 'caldera']
+  },
+  {
+    trade: 'Handyman',
+    googleQuery: 'handyman',
+    keywords: ['handyman', 'bricoleur', 'bricolage', 'manitas', 'homme a tout faire', 'petits travaux', 'home repair', 'maintenance']
+  },
+  {
+    trade: 'Carpenter',
+    keywords: ['carpenter', 'menuisier', 'menuiserie', 'carpintero', 'carpinteria', 'ebeniste', 'woodwork', 'bois', 'madera']
+  },
+  {
+    trade: 'Mover',
+    keywords: ['mover', 'moving', 'demenageur', 'demenagement', 'mudanza', 'mudanzas', 'relocation', 'garde meuble']
+  },
+  {
+    trade: 'Pest Control',
+    keywords: ['pest control', 'desinsectisation', 'deratisation', 'fumigacion', 'plagas'],
+    symptomKeywords: ['cafard', 'cafards', 'cucarachas', 'rats', 'fourmis', 'termites', 'punaises', 'cockroaches']
+  },
+  {
+    trade: 'Interior Designer',
+    keywords: ['interior designer', 'interior design', 'decorateur', 'decoratrice', 'decoration', 'decorador', 'interiorista', 'home staging']
+  },
+  {
+    trade: 'Babysitter',
+    keywords: ['babysitter', 'nanny', 'nounou', 'garde d enfant', 'garde enfant', 'ninera', 'canguro', 'assistante maternelle']
+  },
+  {
+    trade: 'Language Tutor',
+    keywords: ['tutor', 'teacher', 'professeur', 'prof', 'cours particulier', 'spanish teacher', 'clases particulares', 'academia', 'language tutor'],
+    symptomKeywords: ['cours d espagnol', 'cours d anglais', 'apprendre l espagnol', 'learn spanish']
+  },
+  {
+    trade: 'Photographer',
+    keywords: ['photographer', 'photographe', 'fotografo', 'photography', 'videographer', 'videaste'],
+    symptomKeywords: ['photo', 'photos', 'shooting']
+  },
+  {
+    trade: 'Tailor',
+    keywords: ['tailor', 'couturier', 'couturiere', 'retouche', 'retouches', 'sastre', 'modista', 'arreglos de ropa', 'alterations']
+  },
+  {
+    trade: 'Translator',
+    keywords: ['translator', 'traducteur', 'traductrice', 'traductor', 'traduction', 'traduccion', 'sworn translator', 'traductor jurado']
+  },
+  {
+    trade: 'Insurance',
+    keywords: ['insurance', 'assurance', 'assureur', 'seguro', 'seguros', 'mutuelle', 'sanitas', 'adeslas', 'asisa', 'dkv']
+  },
+  {
+    trade: 'Nutritionist',
+    keywords: ['nutritionist', 'nutritionniste', 'nutricionista', 'dietitian', 'dieteticien', 'dieteticienne', 'dietista', 'nutrition']
+  },
+  {
+    trade: 'Gestor',
+    keywords: ['gestor', 'gestoria', 'tramites', 'empadronamiento', 'administratif'],
+    symptomKeywords: ['nie', 'tie', 'residencia', 'autonomo', 'padron']
   }
 ];
+
+function escapeSearchRegex(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// Word-boundary-safe matcher: prevents short substrings like "dos" matching "peinados"/"abogados",
+// "mal" matching "animal"/"malva", "car" matching "carlos"/"care", or "vet" matching "velvet".
+function matchesSearchTerm(haystack: string, term: string, allowWordPrefix = false): boolean {
+  if (!haystack || !term) return false;
+  const escaped = escapeSearchRegex(term);
+  if (term.includes(' ') || !allowWordPrefix || term.length < 4) {
+    return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, 'i').test(haystack);
+  }
+  return new RegExp(`(^|[^a-z0-9])${escaped}`, 'i').test(haystack);
+}
+
+// Translates recognized multilingual symptom/trade phrases into a clean Google Maps query when Jane AI is unavailable
+function resolveLocalGoogleQuery(rawQuery: string): string {
+  const cleanStr = rawQuery.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['’]/g, ' ');
+  const matched = PRO_SYNONYM_GROUPS.filter(g => {
+    const allTerms = [...g.keywords, ...(g.symptomKeywords || [])];
+    return allTerms.some(k => matchesSearchTerm(cleanStr, k, k.length >= 5 && !k.includes(' ')));
+  });
+  if (matched.length > 0) {
+    const primary = matched[0];
+    return primary.googleQuery || primary.trade;
+  }
+  return rawQuery.trim();
+}
 
 const SEARCH_LOCATION_TOKENS = new Set([
   'valencia', 'valence', 'spain', 'espagne', 'espana', 'city', 'ville', 'ciudad',
@@ -18778,11 +19003,12 @@ const SEARCH_FILLER_TOKENS = new Set([
   'service', 'services', 'expert', 'experts', 'specialiste', 'specialistes', 
   'qui', 'parle', 'parlant', 'avec', 'pour', 'sur', 'dans', 'mon', 'ma', 'mes', 
   'un', 'une', 'des', 'le', 'la', 'les', 'du', 'de', 'd', 'l', 'a', 'au', 'aux', 
-  'en', 'et', 'ou', 'y', 'looking', 'look', 'find', 'searching', 'search', 
+  'en', 'et', 'ou', 'y', 'jai', 'ai', 'je', 'suis', 'dois', 'faut', 'veux', 'voudrais', 'faire', 'refaire', 'reparer', 'installer', 'changer', 'nettoyer', 'entretenir',
+  'looking', 'look', 'find', 'searching', 'search', 'want', 'would', 'like', 'must', 'fix', 'repair',
   'need', 'needs', 'help', 'good', 'best', 'recommended', 'recommendation', 
   'professional', 'professionals', 'specialist', 'specialists', 'who', 'speaks', 
-  'speaking', 'with', 'for', 'at', 'on', 'my', 'the', 'busco', 'buscar', 
-  'necesito', 'necesita', 'ayuda', 'ayudar', 'buen', 'bueno', 'buena', 'mejores', 
+  'speaking', 'with', 'for', 'at', 'on', 'my', 'the', 'have', 'busco', 'buscar', 
+  'necesito', 'necesita', 'tengo', 'quiero', 'hacer', 'arreglar', 'ayuda', 'ayudar', 'buen', 'bueno', 'buena', 'mejores', 
   'mejor', 'recomendado', 'recomendados', 'profesional', 'profesionales', 
   'especialista', 'especialistas', 'que', 'hable', 'habla', 'con', 'para', 'mi', 'mis',
   'francais', 'francaise', 'french', 'anglais', 'anglaise', 'english', 'espagnol', 'espagnole', 'spanish'
@@ -18791,8 +19017,8 @@ const SEARCH_FILLER_TOKENS = new Set([
 function computeProSearchScore(pro: any, searchStr: string): number {
   if (!searchStr || !searchStr.trim()) return 0;
 
-  const cleanStr = searchStr.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const allRawTokens = cleanStr.split(/[\s,.'"-]+/).filter(t => t.length > 1);
+  const cleanStr = searchStr.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['’]/g, ' ');
+  const allRawTokens = cleanStr.split(/[\s,."-]+/).filter(t => t.length > 1);
 
   if (allRawTokens.length === 0) return 0;
 
@@ -18811,12 +19037,40 @@ function computeProSearchScore(pro: any, searchStr: string): number {
   // Combined text representing the professional's core domain
   const proDomainText = `${proName} ${proCompany} ${proCat} ${proCatsStr}`;
 
-  // Find which synonym groups the professional belongs to
-  const proTradeGroups = PRO_SYNONYM_GROUPS.filter(g => {
-    return g.keywords.some(k => proDomainText.includes(k));
+  // Classify the professional into trade groups using strict word-boundary matching on core trade keywords ONLY
+  const proTradeGroups = PRO_SYNONYM_GROUPS.filter(g =>
+    g.keywords.some(k => matchesSearchTerm(proDomainText, k, k.length >= 5 && !k.includes(' ')))
+  );
+
+  // PRIORITY 0: Full-query multi-word symptom / trade intent detection (e.g. "mal au dos", "back pain", "fuite d eau", "mal aux dents")
+  // When a clear trade/symptom intent is recognized, strictly match ONLY professionals in those trades so
+  // words like "mal" or "dos" NEVER accidentally match unrelated names like "Peinados" or "Salón Dos"!
+  const queryMatchedGroups = PRO_SYNONYM_GROUPS.filter(g => {
+    const allTerms = [...g.keywords, ...(g.symptomKeywords || [])];
+    return allTerms.some(k => matchesSearchTerm(cleanStr, k, k.length >= 5 && !k.includes(' ')));
   });
 
-  // CASE 1: Query contains specific trade, service, symptom or person name tokens
+  if (queryMatchedGroups.length > 0) {
+    const matchesDomainTrade = queryMatchedGroups.some(qg =>
+      proTradeGroups.some(ptg => ptg.trade === qg.trade)
+    );
+    const matchesBioTrade = !matchesDomainTrade && proBio.length > 0 && queryMatchedGroups.some(qg =>
+      qg.keywords.some(k => matchesSearchTerm(proBio, k, k.length >= 5 && !k.includes(' ')))
+    );
+
+    if (!matchesDomainTrade && !matchesBioTrade) {
+      return 0;
+    }
+
+    let score = matchesDomainTrade ? 82 : 55;
+    if (locationTokens.length > 0) {
+      const locMatched = locationTokens.some(loc => matchesSearchTerm(proLoc, loc, false));
+      if (locMatched) score += 10;
+    }
+    return Math.min(100, Math.round(score));
+  }
+
+  // CASE 1: Query contains specific trade, service, or person/company name tokens not in PRO_SYNONYM_GROUPS
   if (tradeTokens.length > 0) {
     let matchedTradeCount = 0;
     let score = 0;
@@ -18824,45 +19078,27 @@ function computeProSearchScore(pro: any, searchStr: string): number {
     for (const token of tradeTokens) {
       let isTokenMatched = false;
 
-      // 1. Direct name match (highest precision)
-      if (proName.includes(token)) {
+      // 1. Direct name match (word-boundary safe: prefix allowed only for >= 4 chars; exact word for < 4 chars)
+      if (matchesSearchTerm(proName, token, true)) {
         score += 60;
         isTokenMatched = true;
       }
 
-      // 2. Direct category or profession match
-      if (proCat.includes(token) || proCatsList.some(c => c.includes(token))) {
+      // 2. Direct category or profession match (word-boundary safe)
+      if (matchesSearchTerm(proCat, token, true) || proCatsList.some(c => matchesSearchTerm(c, token, true))) {
         score += 55;
         isTokenMatched = true;
       }
 
-      // 3. Company name match
-      if (proCompany.includes(token)) {
+      // 3. Company name match (word-boundary safe)
+      if (matchesSearchTerm(proCompany, token, true)) {
         score += 45;
         isTokenMatched = true;
       }
 
-      // 4. Synonym group match (Exact or stemmed matching, never loose substrings)
-      const queryGroups = PRO_SYNONYM_GROUPS.filter(g => 
-        g.keywords.some(k => k === token || (token.length >= 4 && (k.startsWith(token) || token.startsWith(k))))
-      );
-
-      if (queryGroups.length > 0) {
-        // Check if pro belongs to any of these matched synonym groups
-        const hasMatchingTrade = queryGroups.some(qg => 
-          proTradeGroups.some(ptg => ptg.trade === qg.trade) ||
-          qg.keywords.some(k => proDomainText.includes(k))
-        );
-        if (hasMatchingTrade) {
-          score += 50;
-          isTokenMatched = true;
-        }
-      }
-
-      // 5. Bio match: Only count if the token explicitly appears in proBio as a distinct term
-      if (!isTokenMatched && proBio.length > 0) {
-        const wordRegex = new RegExp(`(^|[^a-z0-9])${token}([^a-z0-9]|$)`, 'i');
-        if (wordRegex.test(proBio)) {
+      // 4. Bio match: Only count if the token explicitly appears in proBio as a distinct word
+      if (!isTokenMatched && proBio.length > 0 && token.length >= 3) {
+        if (matchesSearchTerm(proBio, token, false)) {
           score += 35;
           isTokenMatched = true;
         }
@@ -18874,7 +19110,6 @@ function computeProSearchScore(pro: any, searchStr: string): number {
     }
 
     // STRICT REJECTION: If the pro does NOT match ANY trade/subject token, return 0!
-    // A plumber will NEVER match a dentist search, even if both are in Valencia!
     if (matchedTradeCount === 0) {
       return 0;
     }
@@ -18885,7 +19120,7 @@ function computeProSearchScore(pro: any, searchStr: string): number {
 
     // Location bonus only if trade already matched
     if (locationTokens.length > 0) {
-      const locMatched = locationTokens.some(loc => proLoc.includes(loc));
+      const locMatched = locationTokens.some(loc => matchesSearchTerm(proLoc, loc, false));
       if (locMatched) {
         score += 10;
       }
@@ -18898,7 +19133,7 @@ function computeProSearchScore(pro: any, searchStr: string): number {
   if (locationTokens.length > 0) {
     const specificLocs = locationTokens.filter(t => !['valencia', 'valence', 'spain', 'espagne', 'espana', 'city', 'ville', 'ciudad'].includes(t));
     if (specificLocs.length > 0) {
-      const hasSpecificLoc = specificLocs.some(loc => proLoc.includes(loc));
+      const hasSpecificLoc = specificLocs.some(loc => matchesSearchTerm(proLoc, loc, false));
       return hasSpecificLoc ? 80 : 0;
     }
     // If user literally searched "Valencia", return a neutral score
@@ -18925,6 +19160,33 @@ function computeProSearchScore(pro: any, searchStr: string): number {
   const categorySelectRef = useRef<HTMLSelectElement>(null);
   const [isTyping, setIsTyping] = useState(false);
   const [isSearchTakingLonger, setIsSearchTakingLonger] = useState(false);
+
+  // Ephemeral live Google Places fallback state (NEVER cached to localStorage or DB per Google Maps Platform ToS)
+  const [liveGooglePros, setLiveGooglePros] = useState<Professional[]>([]);
+  const [liveGoogleLoading, setLiveGoogleLoading] = useState(false);
+  const [liveGoogleError, setLiveGoogleError] = useState<string | null>(null);
+  const [janeGoogleQuery, setJaneGoogleQuery] = useState<string>('');
+  const [liveGoogleContext, setLiveGoogleContext] = useState<{
+    source: 'jane' | 'category';
+    query: string;
+    displayLabel: string;
+    usedUserLocation: boolean;
+  } | null>(null);
+  const liveGoogleAbortRef = useRef<AbortController | null>(null);
+  const lastLiveGoogleKeyRef = useRef<string>('');
+
+  const clearLiveGoogleResults = useCallback(() => {
+    if (liveGoogleAbortRef.current) {
+      liveGoogleAbortRef.current.abort();
+      liveGoogleAbortRef.current = null;
+    }
+    lastLiveGoogleKeyRef.current = '';
+    setLiveGooglePros([]);
+    setLiveGoogleLoading(false);
+    setLiveGoogleError(null);
+    setLiveGoogleContext(null);
+    setJaneGoogleQuery('');
+  }, []);
 
   // Switch to category search escape hatch
   const switchToCategorySearch = () => {
@@ -18984,6 +19246,7 @@ function computeProSearchScore(pro: any, searchStr: string): number {
       setAiSummaryMessage(null);
       setAiError(null);
       setAiQuery('');
+      clearLiveGoogleResults();
       return;
     }
 
@@ -19007,6 +19270,9 @@ function computeProSearchScore(pro: any, searchStr: string): number {
       }
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
+      }
+      if (liveGoogleAbortRef.current) {
+        liveGoogleAbortRef.current.abort();
       }
       if (searchTimeoutRef.current) {
         clearTimeout(searchTimeoutRef.current);
@@ -19103,8 +19369,10 @@ function computeProSearchScore(pro: any, searchStr: string): number {
     setSearchProgress(5);
     setAiError(null);
     setIsSearchTakingLonger(false);
+    setAiResults(null);
     setAiQuery(trimmed);
     setDeferredSearch(trimmed);
+    clearLiveGoogleResults();
     // Ensure all disciplines matched by Jane (physio, osteo, doctor, etc.) can be displayed
     setSelectedCategory('All');
 
@@ -19113,7 +19381,7 @@ function computeProSearchScore(pro: any, searchStr: string): number {
       setIsSearchTakingLonger(true);
     }, 8000);
 
-    // Hard timeout if search does not complete after 24 seconds
+    // Hard timeout if search does not complete after 38 seconds (gives server primary + fallback chain full budget)
     const hardTimeoutId = setTimeout(() => {
       if (controller && !controller.signal.aborted) {
         controller.abort();
@@ -19122,7 +19390,7 @@ function computeProSearchScore(pro: any, searchStr: string): number {
         setIsSearchTakingLonger(false);
         setAiError("Jane is taking longer than expected right now. Please try again in a few seconds, or browse by category.");
       }
-    }, 24000);
+    }, 38000);
 
     // Create a compact payload to avoid sending large images/reviews over the wire and blowing Gemini token limits
     // Note: Reviews/ratings are deliberately excluded so they NEVER influence the Jane match score
@@ -19251,6 +19519,13 @@ function computeProSearchScore(pro: any, searchStr: string): number {
       setAiExactMatch(exactMatch);
       setAiSummaryMessage(summaryMsg);
 
+      // Store Jane's cleaned Google Places query so the unified live-Google fallback effect uses it
+      // whenever 0 directory pros match (never triggers if any local/stored pro matches)
+      const googleQuery = (typeof data.googleSearchQuery === 'string' && data.googleSearchQuery.trim())
+        ? data.googleSearchQuery.trim()
+        : trimmed;
+      setJaneGoogleQuery(googleQuery);
+
       // Save user search in Supabase (Jane professional search)
       searchService.saveSearch(
         trimmed,
@@ -19367,8 +19642,22 @@ function computeProSearchScore(pro: any, searchStr: string): number {
   const [mapCenter, setMapCenter] = useState<{ lat: number; lng: number } | null>(null);
   const [expandedProId, setExpandedProId] = useState<string | number | null>(null);
 
+  const STANDARD_PRO_CATEGORIES = useMemo(() => [
+    'Accountant', 'Architect', 'Babysitter', 'Carpenter', 'Chiropractor', 'Cleaner',
+    'Dentist', 'Dermatologist', 'Doctor', 'Electrician', 'Gestor', 'Gynecologist',
+    'Hairdresser', 'Handyman', 'Insurance', 'Interior Designer', 'Language Tutor',
+    'Lawyer', 'Locksmith', 'Mechanic', 'Mover', 'Notary', 'Nutritionist',
+    'Ophthalmologist', 'Optician', 'Osteopath', 'Painter', 'Pediatrician',
+    'Personal Trainer', 'Pest Control', 'Photographer', 'Physiotherapist', 'Plumber',
+    'Psychologist', 'Real Estate', 'Tailor', 'Tax Advisor', 'Translator', 'Veterinarian'
+  ], []);
+
   const allProfessions = useMemo(() => {
     const list = new Set<string>();
+    STANDARD_PRO_CATEGORIES.forEach(c => {
+      const norm = normalizeCategoryName(c);
+      if (norm) list.add(norm);
+    });
     (allPros || []).forEach(p => {
       if (!p) return;
       if (p.categories && Array.isArray(p.categories)) {
@@ -19386,7 +19675,7 @@ function computeProSearchScore(pro: any, searchStr: string): number {
       }
     });
     return Array.from(list).sort();
-  }, [allPros]);
+  }, [allPros, STANDARD_PRO_CATEGORIES]);
 
   const matchingCategories = useMemo(() => {
     if (!search || typeof search !== 'string' || !search.trim() || searchMode !== 'standard') return [];
@@ -19718,6 +20007,413 @@ function computeProSearchScore(pro: any, searchStr: string): number {
       })
     : [];
 
+  // Count how many registered pros exist in the app directory (recommended OR stored Google pros) for the selected category
+  const registeredProsCountInSelectedCategory = useMemo(() => {
+    if (selectedCategory === 'All') return (allPros || []).length;
+    return (allPros || []).filter(pro => {
+      if (!pro) return false;
+      const proCats = [
+        ...(Array.isArray(pro.categories) ? pro.categories : []),
+        ...(typeof pro.category === 'string' ? pro.category.split(',') : [])
+      ].map(c => normalizeCategoryName(String(c)));
+      return proCats.includes(selectedCategory);
+    }).length;
+  }, [allPros, selectedCategory]);
+
+  // Live Google Places fallback fetcher (strictly ephemeral, zero caching, Top 10 weighted by Google rating + review count)
+  const fetchLiveGoogleFallback = useCallback(async ({
+    query,
+    displayLabel,
+    source,
+    categoryLabel,
+    overrideCenter,
+  }: {
+    query: string;
+    displayLabel: string;
+    source: 'jane' | 'category';
+    categoryLabel?: string;
+    overrideCenter?: { lat: number; lng: number } | null;
+  }) => {
+    const cleanQuery = query.trim();
+    if (cleanQuery.length < 2) return;
+
+    if (liveGoogleAbortRef.current) {
+      liveGoogleAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    liveGoogleAbortRef.current = controller;
+
+    const effectiveUserLoc = overrideCenter || (hasRealLocation && userLocation ? userLocation : null);
+    const useUserLoc = Boolean(effectiveUserLoc);
+    const center = effectiveUserLoc || VALENCIA_MAP_CENTER;
+    const radiusMeters = useUserLoc && maxDistance !== 'All'
+      ? Math.min(50000, Math.max(1000, Math.round(Number(maxDistance) * 1000)))
+      : 25000;
+
+    setLiveGoogleLoading(true);
+    setLiveGoogleError(null);
+    setLiveGooglePros([]);
+    setLiveGoogleContext({
+      source,
+      query: cleanQuery,
+      displayLabel,
+      usedUserLocation: useUserLoc,
+    });
+
+    const applyMappedLivePros = (mappedPros: Professional[]) => {
+      if (controller.signal.aborted) return;
+      setLiveGooglePros(mappedPros);
+      if (mappedPros.length === 0) {
+        setLiveGoogleError(`No live results found on Google Maps for "${displayLabel}" nearby. Try a slightly broader keyword.`);
+        return;
+      }
+      const firstWithCoords = mappedPros.find(p => p.coordinates);
+      if (useUserLoc && effectiveUserLoc) {
+        setMapCenter(effectiveUserLoc);
+        setMapCenterTrigger(prev => prev + 1);
+      } else if (firstWithCoords?.coordinates) {
+        setMapCenter(firstWithCoords.coordinates);
+        setMapCenterTrigger(prev => prev + 1);
+      }
+    };
+
+    try {
+      const textQuery =
+        useUserLoc || cleanQuery.toLowerCase().includes('valencia')
+          ? cleanQuery
+          : `${cleanQuery} Valencia`;
+
+      // Primary path: Official Maps JavaScript API Places API (New) Place.searchByText()
+      // Works directly in the browser with HTTP-referrer-restricted & Demo keys (avoids server-side 403).
+      // Strictly ephemeral: results live only in React state (zero caching per GMP ToS Section 3.2.3).
+      // Docs: https://developers.google.com/maps/documentation/javascript/place-search?utm_campaign=gmp_mcp_codeassist_v1_aistudio
+      const hasBrowserMapsKey = Boolean(GOOGLE_MAPS_KEY) && GOOGLE_MAPS_KEY.length > 10;
+      if (hasBrowserMapsKey) {
+        let placesLib: any = null;
+        const startedAt = Date.now();
+        while (Date.now() - startedAt < 4500) {
+          if (controller.signal.aborted) return;
+          const gMaps = (window as any)?.google?.maps;
+          if (gMaps?.places?.Place?.searchByText) {
+            placesLib = gMaps.places;
+            break;
+          }
+          if (typeof gMaps?.importLibrary === 'function') {
+            try {
+              const imported = await gMaps.importLibrary('places');
+              if (imported?.Place?.searchByText) {
+                placesLib = imported;
+                break;
+              }
+            } catch {
+              // Retry briefly while APIProvider finishes initializing
+            }
+          }
+          await new Promise((resolve) => setTimeout(resolve, 150));
+        }
+
+        if (controller.signal.aborted) return;
+
+        if (placesLib?.Place?.searchByText) {
+          try {
+            const jsRequest: google.maps.places.SearchByTextRequest = {
+              textQuery,
+              fields: [
+                'id',
+                'displayName',
+                'formattedAddress',
+                'location',
+                'nationalPhoneNumber',
+                'internationalPhoneNumber',
+                'websiteURI',
+                'googleMapsURI',
+                'primaryType',
+                'primaryTypeDisplayName',
+                'types',
+                'businessStatus',
+                'rating',
+                'userRatingCount',
+              ],
+              locationBias: {
+                center,
+                radius: Math.min(50000, Math.max(1000, radiusMeters)),
+              },
+              language: 'en',
+              region: 'es',
+              maxResultCount: 20,
+              ...(minRating > 0
+                ? { minRating: Math.min(5, Math.max(0.5, Math.round(minRating * 2) / 2)) }
+                : {}),
+            };
+
+            const sdkResponse = await placesLib.Place.searchByText(jsRequest);
+            if (controller.signal.aborted) return;
+
+            const rawSdkPlaces = Array.isArray(sdkResponse?.places) ? sdkResponse.places : [];
+            const PRIOR_WEIGHT = 15;
+            const PRIOR_MEAN = 4.2;
+            const computeQualityScore = (rating: number | null, count: number) => {
+              if (typeof rating !== 'number' || !Number.isFinite(rating) || count <= 0) return 3.2;
+              return (count / (count + PRIOR_WEIGHT)) * rating + (PRIOR_WEIGHT / (count + PRIOR_WEIGHT)) * PRIOR_MEAN;
+            };
+
+            const rankedPlaces = rawSdkPlaces
+              .filter(
+                (p: any) =>
+                  p &&
+                  p.businessStatus !== 'CLOSED_PERMANENTLY' &&
+                  p.businessStatus !== 'CLOSED_TEMPORARILY' &&
+                  Boolean(typeof p.displayName === 'string' ? p.displayName : p.displayName?.text)
+              )
+              .map((p: any, idx: number) => {
+                const loc = p.location;
+                const lat =
+                  typeof loc?.lat === 'function'
+                    ? loc.lat()
+                    : typeof loc?.lat === 'number'
+                    ? loc.lat
+                    : null;
+                const lng =
+                  typeof loc?.lng === 'function'
+                    ? loc.lng()
+                    : typeof loc?.lng === 'number'
+                    ? loc.lng
+                    : null;
+                const displayName = String(
+                  typeof p.displayName === 'string' ? p.displayName : p.displayName?.text || ''
+                ).trim();
+                const primaryTypeLabel = String(
+                  typeof p.primaryTypeDisplayName === 'string'
+                    ? p.primaryTypeDisplayName
+                    : p.primaryTypeDisplayName?.text || ''
+                ).trim();
+                const ratingNum = typeof p.rating === 'number' && Number.isFinite(p.rating) ? p.rating : null;
+                const reviewCount = typeof p.userRatingCount === 'number' && Number.isFinite(p.userRatingCount) ? p.userRatingCount : 0;
+
+                return {
+                  placeId: String(p.id || `${displayName}-${lat}-${lng}-${idx}`),
+                  name: displayName || 'Local Professional',
+                  primaryTypeLabel,
+                  ratingNum,
+                  reviewCount,
+                  qualityScore: computeQualityScore(ratingNum, reviewCount),
+                  phone: String(p.internationalPhoneNumber || p.nationalPhoneNumber || '').trim(),
+                  website: String(p.websiteURI || '').trim(),
+                  googleMapsUri: String(p.googleMapsURI || '').trim(),
+                  formattedAddress: String(p.formattedAddress || '').trim(),
+                  lat,
+                  lng,
+                };
+              })
+              .sort((a: any, b: any) => {
+                if (b.qualityScore !== a.qualityScore) return b.qualityScore - a.qualityScore;
+                return b.reviewCount - a.reviewCount;
+              })
+              .slice(0, 10);
+
+            const mappedPros: Professional[] = rankedPlaces.map((p: any, idx: number) => ({
+              id: `live-google-${p.placeId || idx}`,
+              name: p.name,
+              category: categoryLabel || p.primaryTypeLabel || displayLabel || 'Local Professional',
+              categories: [categoryLabel || p.primaryTypeLabel || displayLabel || 'Local Professional'],
+              rating: typeof p.ratingNum === 'number' ? Number(p.ratingNum.toFixed(1)) : 0,
+              review_count: p.reviewCount,
+              languages: [],
+              image: '',
+              bio: p.primaryTypeLabel
+                ? `${p.primaryTypeLabel} found live on Google Maps nearby. Not yet reviewed by the MyCityUnlocked community.`
+                : 'Found live on Google Maps nearby. Not yet reviewed by the MyCityUnlocked community.',
+              phone: p.phone || undefined,
+              website: p.website || undefined,
+              location: p.formattedAddress || 'Valencia, Spain',
+              coordinates: typeof p.lat === 'number' && typeof p.lng === 'number'
+                ? { lat: p.lat, lng: p.lng }
+                : undefined,
+              is_recommended: false,
+              is_live_google: true,
+              google_maps_uri: p.googleMapsUri || undefined,
+              place_id: p.placeId || undefined,
+            }));
+
+            applyMappedLivePros(mappedPros);
+            return;
+          } catch (sdkErr: any) {
+            if (controller.signal.aborted) return;
+            const sdkMsg = String(sdkErr?.message || sdkErr || '');
+            const isQuotaErr =
+              /RESOURCE_EXHAUSTED|OVER_QUERY_LIMIT|QuotaExceeded|OverQuota|429/i.test(sdkMsg);
+            if (isQuotaErr) {
+              window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+              setLiveGoogleError('Live Google Maps search is temporarily paused due to API quota limits.');
+              setLiveGooglePros([]);
+              return;
+            }
+            console.warn('[ExploreView] JS Place.searchByText fallback to server proxy:', sdkMsg);
+          }
+        }
+      }
+
+      // Secondary fallback path: Server-side Places API (New) REST proxy
+      const response = await fetch('/api/google-places/search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        signal: controller.signal,
+        body: JSON.stringify({
+          query: cleanQuery,
+          center,
+          radiusMeters,
+          languageCode: 'en',
+          zoneQueryHint: useUserLoc ? '' : 'Valencia',
+          minRating: minRating > 0 ? minRating : undefined,
+          rankByQuality: true,
+          limit: 10,
+        }),
+      });
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        if (response.status === 429 && data?.quotaExceeded) {
+          window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+          setLiveGoogleError('Live Google Maps search is temporarily paused due to API quota limits.');
+        } else if (response.status === 429 && data?.rateLimited) {
+          setLiveGoogleError('Too many live Google searches in a row. Please wait a few seconds and try again.');
+        } else {
+          setLiveGoogleError(data?.error || 'Could not load live Google Maps results right now.');
+        }
+        setLiveGooglePros([]);
+        return;
+      }
+
+      const rawPlaces = Array.isArray(data?.places) ? data.places : [];
+      const mappedPros: Professional[] = rawPlaces.map((p: any, idx: number) => ({
+        id: `live-google-${p.placeId || idx}`,
+        name: p.name || 'Local Professional',
+        category: categoryLabel || p.primaryTypeLabel || displayLabel || 'Local Professional',
+        categories: [categoryLabel || p.primaryTypeLabel || displayLabel || 'Local Professional'],
+        rating: typeof p.liveRating === 'number' ? Number(p.liveRating.toFixed(1)) : 0,
+        review_count: typeof p.liveRatingCount === 'number' ? p.liveRatingCount : 0,
+        languages: [],
+        image: '',
+        bio: p.primaryTypeLabel
+          ? `${p.primaryTypeLabel} found live on Google Maps nearby. Not yet reviewed by the MyCityUnlocked community.`
+          : 'Found live on Google Maps nearby. Not yet reviewed by the MyCityUnlocked community.',
+        phone: p.phone || undefined,
+        website: p.website || undefined,
+        location: p.shortAddress || p.formattedAddress || 'Valencia, Spain',
+        coordinates: typeof p.lat === 'number' && typeof p.lng === 'number'
+          ? { lat: p.lat, lng: p.lng }
+          : undefined,
+        is_recommended: false,
+        is_live_google: true,
+        google_maps_uri: p.googleMapsUri || undefined,
+        place_id: p.placeId || undefined,
+      }));
+
+      applyMappedLivePros(mappedPros);
+    } catch (err: any) {
+      if (err?.name === 'AbortError' || controller.signal.aborted) return;
+      console.error('[ExploreView] Live Google Places fallback error:', err);
+      setLiveGoogleError('Could not load live Google Maps results right now.');
+      setLiveGooglePros([]);
+    } finally {
+      if (!controller.signal.aborted) {
+        setLiveGoogleLoading(false);
+      }
+    }
+  }, [hasRealLocation, userLocation, maxDistance, minRating]);
+
+  // Trigger live Google Places fallback automatically when 0 pros match in our directory:
+  // 1) Selected category with 0 registered pros in the app (0 AI tokens)
+  // 2) Submitted search / Jane query with 0 directory matches (including if Jane AI had a transient error)
+  useEffect(() => {
+    const trimmedSearch = typeof deferredSearch === 'string' ? deferredSearch.trim() : '';
+    const hasSearchText = trimmedSearch !== '';
+
+    // Clear live Google results if local directory matches exist
+    if (filteredPros.length > 0) {
+      if (liveGooglePros.length > 0 || liveGoogleLoading || liveGoogleError) {
+        clearLiveGoogleResults();
+      }
+      return;
+    }
+
+    // Clear live Google results if all filters & searches are cleared
+    if (!hasActiveFilter) {
+      if (liveGooglePros.length > 0 || liveGoogleLoading || liveGoogleError) {
+        clearLiveGoogleResults();
+      }
+      return;
+    }
+
+    // Wait while directory or Jane AI is still loading
+    if (loading || aiLoading) {
+      return;
+    }
+
+    const centerKey = hasRealLocation && userLocation
+      ? `${userLocation.lat.toFixed(3)},${userLocation.lng.toFixed(3)}`
+      : 'valencia';
+
+    // Case 1: Category empty-directory fallback (0 AI tokens — strictly when 0 pros are registered in that category)
+    if (selectedCategory !== 'All' && !hasSearchText) {
+      if (registeredProsCountInSelectedCategory === 0) {
+        const dedupeKey = `cat|${selectedCategory}|${centerKey}|${maxDistance}|${minRating}`;
+        if (lastLiveGoogleKeyRef.current !== dedupeKey) {
+          lastLiveGoogleKeyRef.current = dedupeKey;
+          void fetchLiveGoogleFallback({
+            query: selectedCategory,
+            displayLabel: selectedCategory,
+            source: 'category',
+            categoryLabel: selectedCategory,
+          });
+        }
+      } else if (liveGooglePros.length > 0 || liveGoogleLoading || liveGoogleError) {
+        clearLiveGoogleResults();
+      }
+      return;
+    }
+
+    // Case 2: Jane search fallback — ONLY auto-triggers when Jane AI succeeded (aiResults !== null && !aiError)
+    // and confirmed 0 directory pros match. Never silently bypasses the app directory when Jane AI is unavailable.
+    if (hasSearchText && trimmedSearch.length >= 2 && aiResults !== null && !aiError) {
+      const effectiveQuery = (janeGoogleQuery && janeGoogleQuery.trim()) || resolveLocalGoogleQuery(trimmedSearch);
+      const dedupeKey = `search|${effectiveQuery.toLowerCase()}|${centerKey}|${maxDistance}|${minRating}`;
+      if (lastLiveGoogleKeyRef.current !== dedupeKey) {
+        lastLiveGoogleKeyRef.current = dedupeKey;
+        void fetchLiveGoogleFallback({
+          query: effectiveQuery,
+          displayLabel: trimmedSearch,
+          source: 'jane',
+        });
+      }
+    }
+  }, [
+    selectedCategory,
+    registeredProsCountInSelectedCategory,
+    filteredPros.length,
+    hasActiveFilter,
+    deferredSearch,
+    janeGoogleQuery,
+    aiResults,
+    aiError,
+    loading,
+    aiLoading,
+    hasRealLocation,
+    userLocation,
+    maxDistance,
+    minRating,
+    fetchLiveGoogleFallback,
+    clearLiveGoogleResults,
+    liveGooglePros.length,
+    liveGoogleLoading,
+    liveGoogleError,
+  ]);
+
+  const isShowingLiveGoogle = filteredPros.length === 0 && liveGooglePros.length > 0;
+  const displayedPros = isShowingLiveGoogle ? liveGooglePros : filteredPros;
+
   return (
     <div className="px-4 sm:px-6 lg:px-8 pt-7 sm:pt-8 lg:pt-10 pb-24 space-y-8 lg:space-y-10 max-w-6xl mx-auto w-full">
       {/* Stacked on mobile/tablet portrait, balanced 2-column split on tablet landscape & desktop */}
@@ -19806,8 +20502,8 @@ function computeProSearchScore(pro: any, searchStr: string): number {
               </div>
             </div>
 
-            {/* AI Error / Blocked search banner */}
-            {aiError && (
+            {/* AI Error / Blocked search banner (hidden when directory pros already matched or live Google fallback is active) */}
+            {aiError && filteredPros.length === 0 && !isShowingLiveGoogle && !liveGoogleLoading && (
               <div className="p-4 sm:p-5 bg-amber-50/95 border-2 border-amber-200/90 rounded-2xl sm:rounded-3xl shadow-sm text-left space-y-3.5 animate-in fade-in duration-200">
                 <div className="flex items-start gap-3">
                   <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0 mt-0.5 shadow-2xs">
@@ -19852,6 +20548,23 @@ function computeProSearchScore(pro: any, searchStr: string): number {
                     <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
                     <span>Try again</span>
                   </button>
+                  {deferredSearch.trim().length >= 2 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const raw = deferredSearch.trim();
+                        void fetchLiveGoogleFallback({
+                          query: resolveLocalGoogleQuery(raw),
+                          displayLabel: raw,
+                          source: 'jane',
+                        });
+                      }}
+                      className="px-3.5 py-2.5 bg-orange-50 hover:bg-orange-100 text-orange-800 border border-orange-200 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shadow-2xs cursor-pointer active:scale-95"
+                    >
+                      <span className="font-black text-xs leading-none text-orange-600">G</span>
+                      <span>Search Google Maps live</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -20113,7 +20826,7 @@ function computeProSearchScore(pro: any, searchStr: string): number {
             className="w-full h-[300px] md:h-[380px] lg:h-[480px] xl:h-[500px] rounded-3xl overflow-hidden border border-slate-200/80 shadow-lg relative bg-slate-50"
           >
              <ProMap 
-               pros={filteredPros} 
+               pros={displayedPros} 
                onSelectPro={(pro) => scrollToPro(pro)} 
                center={mapCenter || VALENCIA_MAP_CENTER} 
                resetTrigger={mapCenterTrigger}
@@ -20129,7 +20842,7 @@ function computeProSearchScore(pro: any, searchStr: string): number {
         <div className="space-y-6">
 
           {/* Active Search message banner (Placed AFTER map - Clean & Seamless Light Theme) */}
-          {(aiQuery || (typeof deferredSearch === 'string' && deferredSearch.trim() !== '')) && !aiLoading && (
+          {(aiQuery || (typeof deferredSearch === 'string' && deferredSearch.trim() !== '')) && !aiLoading && !(filteredPros.length === 0 && (liveGoogleLoading || isShowingLiveGoogle)) && (
             <motion.div 
               id="ai-search-banner"
               initial={{ opacity: 0, y: 10 }}
@@ -20240,8 +20953,100 @@ function computeProSearchScore(pro: any, searchStr: string): number {
                       setSearchProgress(0);
                       setAiExactMatch(true);
                       setAiError(null);
+                      clearLiveGoogleResults();
                     }}
                     className="px-3.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 active:scale-95 text-xs font-semibold text-slate-700 border border-slate-200 shadow-2xs transition-all cursor-pointer flex items-center gap-1.5"
+                  >
+                    <X className="w-3.5 h-3.5 text-slate-400" />
+                    <span>Clear</span>
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          )}
+
+          {/* Live Google Maps Fallback Banner (shown when 0 pros are registered in MyCityUnlocked for this query/category) */}
+          {filteredPros.length === 0 && (liveGoogleLoading || isShowingLiveGoogle || liveGoogleError) && (
+            <motion.div
+              id="live-google-banner"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.25, ease: "easeOut" }}
+              className="scroll-mt-28 p-4 md:p-5 rounded-2xl border border-orange-200/80 bg-orange-50/70 text-slate-900 shadow-xs"
+            >
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="flex items-start gap-3.5">
+                  <div className="w-10 h-10 rounded-xl bg-white border border-orange-200/80 text-orange-600 flex items-center justify-center shrink-0 shadow-2xs">
+                    {liveGoogleLoading ? (
+                      <Loader2 className="w-5 h-5 animate-spin text-orange-500" />
+                    ) : (
+                      <span className="font-black text-base leading-none">G</span>
+                    )}
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-orange-100 text-orange-900 border border-orange-200">
+                        {liveGoogleLoading
+                          ? 'Searching Google Maps Live...'
+                          : isShowingLiveGoogle
+                            ? `Live Google Results · Top ${liveGooglePros.length}`
+                            : 'Live Google Search'}
+                      </span>
+                      <span className="text-[10px] font-semibold text-slate-500">
+                        Powered by Google
+                      </span>
+                    </div>
+                    {liveGoogleLoading ? (
+                      <p className="text-xs sm:text-sm font-medium text-slate-700 leading-relaxed">
+                        No professional is registered in MyCityUnlocked yet for <strong>"{liveGoogleContext?.displayLabel}"</strong>. Looking up the top-rated professionals live on Google Maps {liveGoogleContext?.usedUserLocation ? 'near your location' : 'around Valencia'}...
+                      </p>
+                    ) : isShowingLiveGoogle ? (
+                      <p className="text-xs sm:text-sm font-medium text-slate-800 leading-relaxed">
+                        No professional is registered in our directory yet for <strong>"{liveGoogleContext?.displayLabel}"</strong>. Here are the <strong>Top {liveGooglePros.length} highest-rated</strong> live results from Google Maps {liveGoogleContext?.usedUserLocation ? 'near your location' : 'around Valencia'}.
+                      </p>
+                    ) : (
+                      <p className="text-xs sm:text-sm font-medium text-amber-900 leading-relaxed">
+                        {liveGoogleError}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0 self-start md:self-center">
+                  {!liveGoogleLoading && !hasRealLocation && isShowingLiveGoogle && (
+                    <button
+                      type="button"
+                      onClick={() => requestGeolocation()}
+                      className="px-3.5 py-2 rounded-xl bg-white hover:bg-orange-50 text-orange-700 border border-orange-200 text-xs font-bold transition-all flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                    >
+                      <Navigation className="w-3.5 h-3.5" />
+                      <span>Use my location</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (abortControllerRef.current) {
+                        abortControllerRef.current.abort();
+                        abortControllerRef.current = null;
+                      }
+                      if (typingTimeoutRef.current) {
+                        clearTimeout(typingTimeoutRef.current);
+                        typingTimeoutRef.current = null;
+                      }
+                      setIsTyping(false);
+                      setSearch('');
+                      setAiResults(null);
+                      setAiQuery('');
+                      setDeferredSearch('');
+                      setAiSummaryMessage(null);
+                      setSearchProgress(0);
+                      setAiExactMatch(true);
+                      setAiError(null);
+                      setSelectedCategory('All');
+                      clearLiveGoogleResults();
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 active:scale-95 text-xs font-semibold text-slate-700 border border-slate-200 shadow-2xs transition-all cursor-pointer flex items-center gap-1.5"
                   >
                     <X className="w-3.5 h-3.5 text-slate-400" />
                     <span>Clear</span>
@@ -20254,12 +21059,12 @@ function computeProSearchScore(pro: any, searchStr: string): number {
           {/* List View below the map */}
           <LayoutGroup>
             <div id="pro-cards-list" className="grid grid-cols-1 md:grid-cols-2 gap-6 scroll-mt-28">
-              {loading && filteredPros.length === 0 ? (
+              {(loading && filteredPros.length === 0) || (liveGoogleLoading && filteredPros.length === 0) ? (
                 <div className="col-span-full">
                   <DirectoryProCardSkeletonGrid count={6} />
                 </div>
-              ) : filteredPros.length > 0 ? (
-                filteredPros.map((pro, index) => {
+              ) : displayedPros.length > 0 ? (
+                displayedPros.map((pro, index) => {
                   const isExpanded = String(expandedProId) === String(pro.id);
                   return (
                     <DirectoryProCardItem
@@ -20276,11 +21081,12 @@ function computeProSearchScore(pro: any, searchStr: string): number {
                       usersWhoBlockedMe={usersWhoBlockedMe}
                       onNavigate={onNavigate}
                       onProUpdate={onProUpdate}
-                      aiResult={aiResults ? aiResults[String(pro.id)] : undefined}
+                      aiResult={!pro.is_live_google && aiResults ? aiResults[String(pro.id)] : undefined}
                       userLocation={userLocation}
                       hasRealLocation={hasRealLocation}
                       favoriteProIds={favoriteProIds}
                       onToggleFavoritePro={onToggleFavoritePro}
+                      onRecommendLivePro={onRecommendLivePro}
                     />
                   );
                 })

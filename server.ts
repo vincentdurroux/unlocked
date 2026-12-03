@@ -191,10 +191,11 @@ async function startServer() {
     },
     customModels?: string[]
   ): Promise<any> => {
-    // Fast, high-quota free-tier compatible chain:
+    // Fast, high-quota fallback chain:
     // 1. gemini-3.1-flash-lite (ThinkingLevel.MINIMAL): fastest (1-3s) & highest free-tier RPM/RPD quota
     // 2. gemini-4-hydrogen (ThinkingLevel.LOW): deep semantic fallback when Flash Lite has a 503 demand spike
-    const models = customModels || ["gemini-3.1-flash-lite", "gemini-4-hydrogen"];
+    // 3. gemini-4-neon (ThinkingLevel.LOW): secondary fallback if both Flash Lite and Hydrogen are overloaded
+    const models = customModels || ["gemini-3.1-flash-lite", "gemini-4-hydrogen", "gemini-4-neon"];
     let lastError: any = null;
 
     const buildConfigForModel = (modelName: string, rawConfig?: any) => {
@@ -219,19 +220,25 @@ async function startServer() {
     };
 
     const callModelWithTimeout = async (modelName: string, timeoutMs: number) => {
+      const abortCtrl = new AbortController();
       let timer: ReturnType<typeof setTimeout> | null = null;
       const timeoutPromise = new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
+          abortCtrl.abort();
           const timeoutErr: any = new Error(`Model ${modelName} timed out after ${timeoutMs}ms`);
           timeoutErr.status = 504;
           reject(timeoutErr);
         }, timeoutMs);
       });
       try {
+        const modelConfig = buildConfigForModel(modelName, params.config) || {};
         return await Promise.race([
           getAiClient().models.generateContent({
             ...params,
-            config: buildConfigForModel(modelName, params.config),
+            config: {
+              ...modelConfig,
+              abortSignal: abortCtrl.signal,
+            },
             model: modelName,
           }),
           timeoutPromise,
@@ -241,21 +248,27 @@ async function startServer() {
       }
     };
 
-    const isTransient503 = (err: any) => {
+    const isRetryableTransient = (err: any) => {
       const st = err?.status || err?.statusCode || err?.code;
-      if (st === 503) return true;
+      if (st === 503 || st === 504) return true;
       const msg = String(err?.message || "").toLowerCase();
-      return msg.includes("503") || msg.includes("unavailable") || msg.includes("high demand");
+      return (
+        msg.includes("503") ||
+        msg.includes("504") ||
+        msg.includes("timed out") ||
+        msg.includes("unavailable") ||
+        msg.includes("high demand")
+      );
     };
 
     const attempts: { model: string; status: number | string; ms: number; message: string }[] = [];
 
-    // Try primary model first (with 1 fast backoff retry on transient 503 spikes),
+    // Try primary model first (with 1 fast backoff retry on transient 503/504 spikes),
     // then seamlessly fall back to the next model in the chain if unavailable or rate-limited
     for (let i = 0; i < models.length; i++) {
       const modelName = models[i];
       const maxTries = 2;
-      const timeoutMs = modelName === "gemini-3.1-flash-lite" ? 9000 : 14000;
+      const timeoutMs = modelName === "gemini-3.1-flash-lite" ? 9000 : 12000;
 
       for (let attempt = 1; attempt <= maxTries; attempt++) {
         const t0 = Date.now();
@@ -272,9 +285,9 @@ async function startServer() {
           const errMsg = String(err?.message || err).slice(0, 240);
           attempts.push({ model: modelName, status: errStatus, ms: elapsed, message: errMsg });
 
-          if (attempt < maxTries && isTransient503(err)) {
-            const backoffMs = i === 0 ? 800 : 1200;
-            console.warn(`[ai] Model ${modelName} hit transient 503 in ${elapsed}ms, retrying once in ${backoffMs}ms...`);
+          if (attempt < maxTries && isRetryableTransient(err)) {
+            const backoffMs = i === 0 ? 500 : 900;
+            console.warn(`[ai] Model ${modelName} hit transient ${errStatus} in ${elapsed}ms, retrying once in ${backoffMs}ms...`);
             await new Promise((resolve) => setTimeout(resolve, backoffMs));
             continue;
           }
@@ -380,57 +393,121 @@ async function startServer() {
       const qNormalized = qLower.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
       // Versioned cache key including directory size so newly added pros invalidate old results
-      const cacheKey = `v7_fl31_${qNormalized}__${professionals.length}`;
+      const cacheKey = `v10_hyb_${qNormalized}__${professionals.length}`;
       const cached = getCachedSearch(cacheKey);
       if (cached) {
         console.log(`[ai] Returning cached Jane search result for: "${qLower}"`);
         return res.json(cached);
       }
 
-      // Encode ALL professionals (up to 300) into an ultra-compact pipe-delimited table
-      // (~65% fewer input tokens than JSON, so Jane sees the full directory without dropping pros at 35)
-      // Note: Reviews/ratings are deliberately excluded so they NEVER influence the Jane match score
-      const cleanCell = (val: any, maxLen = 120) =>
+      const cleanCell = (val: any, maxLen = 65) =>
         String(val ?? '')
           .replace(/[|\r\n]+/g, ' ')
           .replace(/\s{2,}/g, ' ')
           .trim()
           .slice(0, maxLen);
 
-      const directoryRows = professionals.slice(0, 300).map((p: any) => {
-        const cats = Array.isArray(p.categories) && p.categories.length > 0
-          ? p.categories.join(', ')
-          : (p.category || p.profession || '');
+      const normalizeCatKey = (raw: string) =>
+        String(raw || '')
+          .trim()
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '');
+
+      const extractProCategories = (p: any): string[] => {
+        const out: string[] = [];
+        if (Array.isArray(p?.categories)) {
+          p.categories.forEach((c: any) => {
+            const s = String(c || '').trim();
+            if (s) out.push(s);
+          });
+        }
+        if (typeof p?.category === 'string' && p.category.trim()) {
+          p.category.split(',').forEach((c: string) => {
+            const s = c.trim();
+            if (s) out.push(s);
+          });
+        }
+        if (typeof p?.profession === 'string' && p.profession.trim()) {
+          p.profession.split(',').forEach((c: string) => {
+            const s = c.trim();
+            if (s) out.push(s);
+          });
+        }
+        return Array.from(new Set(out));
+      };
+
+      // 1. Collect all unique categories across the entire directory (tiny token footprint)
+      const uniqueCategoriesMap = new Map<string, string>();
+      professionals.forEach((p: any) => {
+        extractProCategories(p).forEach((cat) => {
+          const key = normalizeCatKey(cat);
+          if (key && !uniqueCategoriesMap.has(key)) {
+            uniqueCategoriesMap.set(key, cat);
+          }
+        });
+      });
+      const directoryCategories = Array.from(uniqueCategoriesMap.values()).sort();
+
+      // 2. Build a compact shortlist of individual pros (for name, company, or bio-only specialty searches)
+      const queryTokens = qNormalized
+        .split(/[\s,.'"-]+/)
+        .filter((t: string) => t.length >= 3);
+
+      const recommendedPros = professionals.filter((p: any) => p && p.is_recommended !== false);
+      const nonRecommendedPros = professionals.filter((p: any) => p && p.is_recommended === false);
+
+      const keywordMatchedNonRec = queryTokens.length > 0
+        ? nonRecommendedPros
+            .filter((p: any) => {
+              const hay = `${p.name || ''} ${p.company_name || ''} ${p.location || ''} ${p.bio || p.description || ''}`
+                .toLowerCase()
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '');
+              return queryTokens.some((tok: string) => hay.includes(tok));
+            })
+            .slice(0, 20)
+        : [];
+
+      const featuredProsMap = new Map<string, any>();
+      recommendedPros.slice(0, 65).forEach((p: any) => {
+        if (p?.id != null) featuredProsMap.set(String(p.id), p);
+      });
+      keywordMatchedNonRec.forEach((p: any) => {
+        if (p?.id != null && !featuredProsMap.has(String(p.id))) {
+          featuredProsMap.set(String(p.id), p);
+        }
+      });
+
+      const featuredRows = Array.from(featuredProsMap.values()).map((p: any) => {
+        const cats = extractProCategories(p).join(', ');
         const langs = Array.isArray(p.languages) ? p.languages.join(', ') : '';
         return [
           cleanCell(p.id, 40),
-          cleanCell(p.name, 60),
-          cleanCell(p.company_name, 50),
-          cleanCell(cats, 60),
-          cleanCell(langs, 50),
-          cleanCell(p.location, 45),
-          p.is_recommended === false ? '0' : '1',
-          cleanCell(p.bio || p.description, 120)
+          cleanCell(p.name, 45),
+          cleanCell(cats, 40),
+          cleanCell(langs, 30),
+          cleanCell(p.location, 30),
+          cleanCell(p.bio || p.description, 65)
         ].join('|');
       }).join('\n');
 
       const sysInstruction = `You are Jane, the AI matching assistant for "MyCityUnlocked", a local professionals directory in Valencia, Spain.
-Match ALL relevant professionals from the pipe-delimited directory (ID|Name|Company|Category|Languages|Location|Rec|Bio) to the user's request.
+Given a user query, the list of AVAILABLE CATEGORIES in our directory, and a compact list of FEATURED PROS (ID|Name|Categories|Languages|Location|Bio), determine which categories and/or specific pros match the request.
 
 RULES:
-1. NO REVIEW BIAS: Score purely on objective specialty, symptom/need fit, location, and language. Never favor older listings over new ones.
-2. SYMPTOMS & MULTI-DISCIPLINE MATCHING:
-   - Back/neck/muscle/joint pain ("mal de dos", "back pain", "sciatica", "hernia"): match ALL relevant disciplines in the list (Physiotherapists/Kiné/Fisio, Osteopaths, Chiropractors, Doctors/GP/Sports Medicine, Therapeutic Massage/Acupuncture) as strong matches (75-95).
-   - Stress/anxiety/burnout/mental health: match Psychologists, Therapists, Counselors, Life Coaches.
-   - Home leaks/repairs/renovation ("fuite d'eau", "water leak", "bathroom"): match Plumbers/Fontaneros, Handymen/Manitas, Electricians, Contractors (never wellness/lymphatic drainage).
-   - Relocation/moving ("déménagement", "moving"): match Movers, Real Estate Agents, Relocation/Gestors, Handymen.
-   - Legal/tax/business/visa ("autonomo", "NIE", "taxes"): match Lawyers/Abogados/Avocats, Gestors, Tax Advisors, Accountants.
-   - Dental/teeth: match Dentists, Orthodontists, Oral Surgeons.
-3. MULTILINGUAL SYNONYMS (EN/FR/ES/CA): Recognize all translations (e.g. coiffeur/peluquero/hairdresser/barber; médecin/médico/doctor/GP; plombier/fontanero/plumber; agent immobilier/inmobiliaria/realtor; kiné/fisioterapeuta/physiotherapist; avocat/abogado/lawyer).
-4. LOCATION: "Valencia" matches Valencia city and metro towns (Ruzafa, Carmen, Campanar, Alboraya, Paterna, Torrent, La Eliana, Bétera, etc.).
-5. SPOKEN LANGUAGE (HIGHEST PRIORITY): If a spoken language is requested ("qui parle français", "French speaking", "habla español", etc.) and matching pros speak it, ONLY return those speakers (score 75-100) and omit non-speakers. If none speak it, return closest trade matches with lower scores and mention it in summaryMessage.
-6. COMPREHENSIVE SCORING: Return ALL matching pros (both Rec=1 community-recommended at 85-95 and Rec=0 Google-sourced at 70-80; adjacent alternatives 20-50). Omit unrelated pros (do NOT output score 0 entries).
-7. ENGLISH & CONCISE OUTPUT: ALWAYS write "summaryMessage" (1-2 friendly first-person English sentences, max 25 words) and each "reasonUrlExcerpt" (1 concise English sentence, max 16 words) in ENGLISH regardless of query language. Set exactMatchFound=true if any result has score >= 40.`;
+1. CATEGORY-FIRST MATCHING: Use "matchedCategories" (choosing ONLY exact names from AVAILABLE CATEGORIES) whenever the user wants a profession, trade, or symptom-based specialty:
+   - Back/neck/muscle/joint pain ("mal de dos", "back pain", "sciatica", "hernia"): match Physiotherapist/Kiné/Fisio, Osteopath, Chiropractor, Doctor/GP, Therapeutic Massage/Acupuncture (score 75-95).
+   - Stress/anxiety/burnout/mental health: match Psychologist, Therapist, Counselor, Life Coach.
+   - Home leaks/repairs/renovation ("fuite d'eau", "water leak"): match Plumber, Handyman, Electrician, Contractor (never wellness/massage).
+   - Relocation/moving ("déménagement", "moving"): match Mover, Real Estate, Relocation, Gestor, Handyman.
+   - Legal/tax/business/visa ("autonomo", "NIE", "taxes"): match Lawyer, Gestor, Tax Advisor, Accountant, Notary.
+   - Dental/teeth: match Dentist, Orthodontist, Oral Surgeon.
+2. SPECIFIC PRO MATCHES: Use "matchedProIds" ONLY when a specific pro from FEATURED PROS matches by personal/company name OR offers a niche specialty mentioned in their bio that isn't already covered by "matchedCategories" (max 10 items).
+3. MULTILINGUAL SYNONYMS (EN/FR/ES/CA): Recognize all translations (coiffeur/peluquero/hairdresser; médecin/médico/doctor; plombier/fontanero/plumber; serrurier/cerrajero/locksmith; avocat/abogado/lawyer; kiné/fisioterapeuta/physiotherapist; jardin/jardinier/paysagiste/jardinero/gardener/landscaper; piscine/piscina/pool; clim/aire acondicionado/HVAC; bricoleur/manitas/handyman).
+4. SPECIFIC NEIGHBORHOODS: If the query mentions a specific neighborhood/town (e.g. "Ruzafa", "Carmen", "Paterna", "Alboraya"), put it in "requestedNeighborhoods" (do NOT include generic "Valencia" or "Spain").
+5. ENGLISH & CONCISE OUTPUT: Always write "summaryMessage" (1-2 friendly English sentences, max 22 words) and each "reason" (max 12 words, English). Set exactMatchFound=true only if at least one category or pro matches with score >= 40.
+6. LIVE GOOGLE FALLBACK QUERY: If exactMatchFound is false (no matching category or pro >= 40 in our directory), set "googleSearchQuery" to a clean, typo-corrected 2-4 word search query for Google Places in English or Spanish matching the user's need (e.g. "app developper" -> "mobile app developer", "serrurier 24h" -> "cerrajero 24h", "veterinario"). Otherwise set "googleSearchQuery" to "".`;
 
       const existingInFlight = inFlightAiSearches.get(cacheKey);
       if (existingInFlight) {
@@ -439,9 +516,19 @@ RULES:
       }
 
       const searchPromise = (async () => {
+      const promptContents = [
+        `Query: "${query}"`,
+        ``,
+        `AVAILABLE CATEGORIES (${directoryCategories.length}):`,
+        directoryCategories.join(", ") || "(none)",
+        ``,
+        `FEATURED PROS (ID|Name|Categories|Languages|Location|Bio):`,
+        featuredRows || "(none)"
+      ].join("\n");
+
       const response = await generateContentWithFallback(
         {
-          contents: `Query: "${query}"\n\nID|Name|Company|Category|Languages|Location|Rec|Bio\n${directoryRows}`,
+          contents: promptContents,
           config: {
             systemInstruction: sysInstruction,
             responseMimeType: "application/json",
@@ -449,80 +536,166 @@ RULES:
             responseSchema: {
               type: Type.OBJECT,
               properties: {
-                exactMatchFound: { type: Type.BOOLEAN, description: "True if at least one direct match (score >= 40) is found." },
-                summaryMessage: { type: Type.STRING, description: "Short, friendly 1-2 sentence explanation (max 25 words) in English from Jane." },
-                results: {
+                exactMatchFound: { type: Type.BOOLEAN, description: "True if at least one direct match (score >= 40) exists in directory." },
+                summaryMessage: { type: Type.STRING, description: "Short, friendly 1-2 sentence English explanation (max 22 words) from Jane." },
+                googleSearchQuery: { type: Type.STRING, description: "Concise 2-4 word local service query for Google Places when exactMatchFound is false; empty string otherwise." },
+                matchedCategories: {
                   type: Type.ARRAY,
                   items: {
                     type: Type.OBJECT,
                     properties: {
-                      id: { type: Type.STRING, description: "The professional's ID as a string" },
-                      score: { type: Type.INTEGER, description: "Relevancy match score from 1 to 100" },
-                      reasonUrlExcerpt: { type: Type.STRING, description: "Concise 1-sentence match explanation in English (max 16 words)" }
+                      category: { type: Type.STRING, description: "Exact category name from AVAILABLE CATEGORIES" },
+                      score: { type: Type.INTEGER, description: "Relevancy score 1-100" },
+                      reason: { type: Type.STRING, description: "Concise English reason (max 12 words)" }
                     },
-                    required: ["id", "score", "reasonUrlExcerpt"]
+                    required: ["category", "score", "reason"]
                   }
+                },
+                matchedProIds: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      id: { type: Type.STRING, description: "Specific pro ID from FEATURED PROS" },
+                      score: { type: Type.INTEGER, description: "Relevancy score 1-100" },
+                      reason: { type: Type.STRING, description: "Concise English reason (max 12 words)" }
+                    },
+                    required: ["id", "score", "reason"]
+                  }
+                },
+                requestedNeighborhoods: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING }
                 }
               },
-              required: ["exactMatchFound", "summaryMessage", "results"]
+              required: ["exactMatchFound", "summaryMessage", "googleSearchQuery", "matchedCategories", "matchedProIds", "requestedNeighborhoods"]
             }
           }
         },
-        ["gemini-3.1-flash-lite", "gemini-4-hydrogen"]
+        ["gemini-3.1-flash-lite", "gemini-4-hydrogen", "gemini-4-neon"]
       );
 
       const parsedData = extractJsonFromModelResponse(response.text || "{}");
-      let results: any[] = [];
-      let exactMatchFound = true;
-      let summaryMessage: string | null = null;
+      let exactMatchFound = typeof parsedData?.exactMatchFound === "boolean" ? parsedData.exactMatchFound : true;
+      let summaryMessage: string | null = typeof parsedData?.summaryMessage === "string" && parsedData.summaryMessage.trim()
+        ? parsedData.summaryMessage.trim()
+        : null;
+      const googleSearchQuery = typeof parsedData?.googleSearchQuery === "string"
+        ? parsedData.googleSearchQuery.trim().slice(0, 80)
+        : "";
 
-      if (Array.isArray(parsedData)) {
-        results = parsedData;
-      } else if (parsedData && typeof parsedData === "object") {
-        results = Array.isArray(parsedData.results) ? parsedData.results : [];
-        exactMatchFound = typeof parsedData.exactMatchFound === "boolean" ? parsedData.exactMatchFound : true;
-        summaryMessage = parsedData.summaryMessage || null;
-      }
+      const matchedCategories: { category: string; score: number; reason: string }[] = Array.isArray(parsedData?.matchedCategories)
+        ? parsedData.matchedCategories.filter((c: any) => c && typeof c.category === "string" && (Number(c.score) || 0) > 0)
+        : [];
+      const matchedProIds: { id: string; score: number; reason: string }[] = Array.isArray(parsedData?.matchedProIds)
+        ? parsedData.matchedProIds.filter((r: any) => r && r.id != null && (Number(r.score) || 0) > 0)
+        : [];
+      const requestedNeighborhoods: string[] = Array.isArray(parsedData?.requestedNeighborhoods)
+        ? parsedData.requestedNeighborhoods
+            .map((n: any) => normalizeCatKey(String(n || '')))
+            .filter((n: string) => n && !['valencia', 'valence', 'spain', 'espana', 'espagne'].includes(n))
+        : [];
 
-      // Drop zero-score noise if any slipped through
-      results = results.filter((r: any) => r && r.id != null && (Number(r.score) || 0) > 0);
+      // Build normalized lookup of matched categories
+      const catScoreMap = new Map<string, { score: number; reason: string }>();
+      matchedCategories.forEach((mc) => {
+        const key = normalizeCatKey(mc.category);
+        if (!key) return;
+        const sc = Math.min(100, Math.max(1, Number(mc.score) || 0));
+        const existing = catScoreMap.get(key);
+        if (!existing || sc > existing.score) {
+          catScoreMap.set(key, { score: sc, reason: String(mc.reason || '').trim() });
+        }
+      });
+
+      const directIdMap = new Map<string, { score: number; reason: string }>();
+      matchedProIds.forEach((mp) => {
+        const idKey = String(mp.id);
+        const sc = Math.min(100, Math.max(1, Number(mp.score) || 0));
+        const existing = directIdMap.get(idKey);
+        if (!existing || sc > existing.score) {
+          directIdMap.set(idKey, { score: sc, reason: String(mp.reason || '').trim() });
+        }
+      });
+
+      // Expand matches across ALL professionals in the directory in <1ms
+      const proLookup: Record<string, any> = {};
+      let results: { id: string; score: number; reasonUrlExcerpt: string }[] = [];
+
+      professionals.forEach((p: any) => {
+        if (!p || p.id == null) return;
+        const idStr = String(p.id);
+        proLookup[idStr] = p;
+
+        let bestScore = 0;
+        let bestReason = "";
+
+        // Check category match
+        const proCats = extractProCategories(p);
+        for (const c of proCats) {
+          const cKey = normalizeCatKey(c);
+          let match = catScoreMap.get(cKey);
+          if (!match) {
+            // Soft match if category string contains matched category or vice-versa (e.g. "Family Lawyer" vs "Lawyer")
+            for (const [mKey, mVal] of catScoreMap.entries()) {
+              if (mKey.length >= 4 && (cKey === mKey || cKey.includes(mKey) || mKey.includes(cKey))) {
+                if (!match || mVal.score > match.score) match = mVal;
+              }
+            }
+          }
+          if (match && match.score > bestScore) {
+            bestScore = match.score;
+            bestReason = match.reason;
+          }
+        }
+
+        // Check direct individual pro match
+        const directMatch = directIdMap.get(idStr);
+        if (directMatch && directMatch.score >= bestScore) {
+          bestScore = directMatch.score;
+          bestReason = directMatch.reason || bestReason;
+        }
+
+        if (bestScore <= 0) return;
+
+        // Preserve community-recommended priority without hiding strong Google-sourced directory pros
+        const isRec = p.is_recommended !== false;
+        let finalScore = isRec ? bestScore : Math.max(bestScore >= 40 ? 45 : bestScore, Math.min(82, bestScore - 8));
+
+        // Neighborhood relevance boost if user requested a specific area
+        if (requestedNeighborhoods.length > 0 && p.location) {
+          const locNorm = normalizeCatKey(String(p.location));
+          if (requestedNeighborhoods.some((nb) => locNorm.includes(nb))) {
+            finalScore = Math.min(100, finalScore + 6);
+          }
+        }
+
+        results.push({
+          id: idStr,
+          score: Math.round(finalScore),
+          reasonUrlExcerpt: bestReason || `Matched ${proCats[0] || 'professional'} in Valencia.`
+        });
+      });
 
       // Check if user requested a specific spoken language
       const requestedLangs = detectRequestedLanguages(query);
       if (requestedLangs.length > 0) {
-        const proLookup: Record<string, any> = {};
-        professionals.forEach((p: any) => {
-          if (p && p.id != null) proLookup[String(p.id)] = p;
-        });
-        
-        // Find matching pros with score > 0 who speak any of the requested languages
-        const matchingSpeakers = results.filter((r: any) => {
+        const matchingSpeakers = results.filter((r) => {
           if ((r.score || 0) <= 0) return false;
           const pro = proLookup[String(r.id)];
           return pro && proSpeaksAnyLanguage(pro, requestedLangs);
         });
 
         if (matchingSpeakers.length > 0) {
-          // At least 1 speaker found! Strictly exclude any non-speaker
           results = results
-            .filter((r: any) => {
+            .filter((r) => {
               const pro = proLookup[String(r.id)];
               return pro && proSpeaksAnyLanguage(pro, requestedLangs);
             })
-            .map((r: any) => ({
+            .map((r) => ({
               ...r,
               score: Math.max(r.score || 0, 75)
             }));
-
-          // Prioritize by recommended status and score
-          results.sort((a: any, b: any) => {
-            const proA = proLookup[String(a.id)];
-            const proB = proLookup[String(b.id)];
-            const recA = proA?.is_recommended !== false;
-            const recB = proB?.is_recommended !== false;
-            if (recA !== recB) return recA ? -1 : 1;
-            return (b.score || 0) - (a.score || 0);
-          });
 
           exactMatchFound = true;
           if (!summaryMessage) {
@@ -531,13 +704,22 @@ RULES:
         }
       }
 
+      // Sort cleanly: high relevance first, then community-recommended priority
+      results.sort((a, b) => {
+        if (Math.abs(a.score - b.score) >= 12) return b.score - a.score;
+        const recA = proLookup[a.id]?.is_recommended !== false;
+        const recB = proLookup[b.id]?.is_recommended !== false;
+        if (recA !== recB) return recA ? -1 : 1;
+        return b.score - a.score;
+      });
+
       // Verify if any pro has a high confidence match score (>= 40)
-      const hasStrongMatch = results.some((r: any) => (r.score || 0) >= 40);
+      const hasStrongMatch = results.some((r) => (r.score || 0) >= 40);
       if (!hasStrongMatch) {
         exactMatchFound = false;
       }
 
-      const responsePayload = { exactMatchFound, summaryMessage, results };
+      const responsePayload = { exactMatchFound, summaryMessage, googleSearchQuery, results };
       setCachedSearch(cacheKey, responsePayload);
       return responsePayload;
       })();
@@ -1597,10 +1779,32 @@ ${JSON.stringify(eventListBrief, null, 2)}`,
     }
   });
 
-  // Google Places API (New) Text Search proxy for Admin Google Pros Finder (Valencia & surrounding towns)
+  // Lightweight per-IP rate limiter for live Google Places proxy (protects quota, zero Places caching)
+  const googlePlacesRateMap = new Map<string, number[]>();
+  const GOOGLE_PLACES_WINDOW_MS = 60_000;
+  const GOOGLE_PLACES_MAX_PER_MIN = 25;
+
+  // Google Places API (New) Text Search proxy (Live, zero-cache per Google Maps Platform ToS)
   // Docs: https://developers.google.com/maps/documentation/places/web-service/text-search?utm_campaign=gmp_mcp_codeassist_v1_aistudio
   app.post("/api/google-places/search", async (req, res) => {
+    // Strictly prevent HTTP/proxy caching of Google Places data (ToS Section 3.2.3)
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
+
     try {
+      const clientIp = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "unknown").split(",")[0].trim();
+      const now = Date.now();
+      const recentTimestamps = (googlePlacesRateMap.get(clientIp) || []).filter(ts => now - ts < GOOGLE_PLACES_WINDOW_MS);
+      if (recentTimestamps.length >= GOOGLE_PLACES_MAX_PER_MIN) {
+        return res.status(429).json({
+          error: "Too many live searches in a short period. Please wait a few seconds.",
+          rateLimited: true,
+        });
+      }
+      recentTimestamps.push(now);
+      googlePlacesRateMap.set(clientIp, recentTimestamps);
+
       const apiKey = (
         process.env.GOOGLE_MAPS_PLATFORM_KEY ||
         process.env.VITE_GOOGLE_MAPS_API_KEY ||
@@ -1636,8 +1840,15 @@ ${JSON.stringify(eventListBrief, null, 2)}`,
       const allowedLangs = new Set(["en", "es", "fr"]);
       const languageCode = allowedLangs.has(req.body?.languageCode) ? req.body.languageCode : "en";
 
+      const rankByQuality = Boolean(req.body?.rankByQuality);
+      const rawLimit = Number(req.body?.limit);
+      const resultLimit = Number.isFinite(rawLimit) ? Math.min(20, Math.max(1, Math.floor(rawLimit))) : null;
+
+      // When ranking by quality, fetch up to 20 candidates from Google so the Top 10 are genuinely top-rated
       const rawPageSize = Number(req.body?.pageSize);
-      const pageSize = Number.isFinite(rawPageSize) ? Math.min(20, Math.max(1, Math.floor(rawPageSize))) : 20;
+      const pageSize = rankByQuality
+        ? 20
+        : (Number.isFinite(rawPageSize) ? Math.min(20, Math.max(1, Math.floor(rawPageSize))) : 20);
 
       const zoneQueryHint = typeof req.body?.zoneQueryHint === "string" ? req.body.zoneQueryHint.trim().slice(0, 80) : "";
       const textQuery = zoneQueryHint && !rawQuery.toLowerCase().includes(zoneQueryHint.toLowerCase())
@@ -1723,8 +1934,13 @@ ${JSON.stringify(eventListBrief, null, 2)}`,
       }
 
       const rawPlaces = Array.isArray(payload?.places) ? payload.places : [];
-      const places = rawPlaces
-        .filter((p: any) => p && p.businessStatus !== "CLOSED_PERMANENTLY" && p.displayName?.text)
+      let places = rawPlaces
+        .filter((p: any) => {
+          if (!p || !p.displayName?.text) return false;
+          if (p.businessStatus === "CLOSED_PERMANENTLY") return false;
+          if (rankByQuality && p.businessStatus === "CLOSED_TEMPORARILY") return false;
+          return true;
+        })
         .map((p: any) => ({
           placeId: String(p.id || ""),
           name: String(p.displayName?.text || "").trim(),
@@ -1743,9 +1959,33 @@ ${JSON.stringify(eventListBrief, null, 2)}`,
           liveRatingCount: typeof p.userRatingCount === "number" ? p.userRatingCount : 0,
         }));
 
+      if (rankByQuality) {
+        // Bayesian weighted rating score so 4.9★ (200 reviews) outranks 5.0★ (1 review)
+        const PRIOR_WEIGHT = 15;
+        const PRIOR_MEAN = 4.2;
+        const weightedScore = (p: { liveRating: number | null; liveRatingCount: number }) => {
+          if (typeof p.liveRating !== "number" || p.liveRating <= 0) return 3.2;
+          const v = Math.max(0, p.liveRatingCount || 0);
+          return (v / (v + PRIOR_WEIGHT)) * p.liveRating + (PRIOR_WEIGHT / (v + PRIOR_WEIGHT)) * PRIOR_MEAN;
+        };
+
+        places.sort((a: any, b: any) => {
+          const diff = weightedScore(b) - weightedScore(a);
+          if (Math.abs(diff) > 0.001) return diff;
+          if ((b.liveRatingCount || 0) !== (a.liveRatingCount || 0)) {
+            return (b.liveRatingCount || 0) - (a.liveRatingCount || 0);
+          }
+          return (b.liveRating || 0) - (a.liveRating || 0);
+        });
+      }
+
+      if (resultLimit !== null) {
+        places = places.slice(0, resultLimit);
+      }
+
       return res.json({
         places,
-        nextPageToken: typeof payload?.nextPageToken === "string" ? payload.nextPageToken : null,
+        nextPageToken: !rankByQuality && typeof payload?.nextPageToken === "string" ? payload.nextPageToken : null,
       });
     } catch (err: any) {
       console.error("[api/google-places/search] Unexpected error:", err);
