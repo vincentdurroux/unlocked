@@ -316,6 +316,56 @@ export function normalizeCategoryName(cat: string): string {
     return 'Garage/Auto repair';
   }
 
+  // 8. Dentist / Dentists -> Dentist
+  if (
+    lower === 'dentist' ||
+    lower === 'dentists'
+  ) {
+    return 'Dentist';
+  }
+
+  // 9. Psychologist / Therapy / Psychology -> Psychologist
+  if (
+    lower === 'psychologist' ||
+    lower === 'psychologists' ||
+    lower === 'psychology' ||
+    lower === 'therapy / psychology' ||
+    lower === 'therapy/psychology' ||
+    lower === 'therapy & psychology' ||
+    lower === 'therapist / psychologist' ||
+    lower === 'therapist/psychologist'
+  ) {
+    return 'Psychologist';
+  }
+
+  // 10. Plumber / Plumbing -> Plumber
+  if (
+    lower === 'plumber' ||
+    lower === 'plumbers' ||
+    lower === 'plumbing' ||
+    lower === 'plombier' ||
+    lower === 'plomberie' ||
+    lower === 'fontanero' ||
+    lower === 'fontaneria'
+  ) {
+    return 'Plumber';
+  }
+
+  // 11. Real Estate Agent / Real Estate -> Real Estate Agent
+  if (
+    lower === 'real estate agent' ||
+    lower === 'real estate agents' ||
+    lower === 'real estate' ||
+    lower === 'real estate agency' ||
+    lower === 'realtor' ||
+    lower === 'immobilier' ||
+    lower === 'agent immobilier' ||
+    lower === 'agence immobiliere' ||
+    lower === 'inmobiliaria'
+  ) {
+    return 'Real Estate Agent';
+  }
+
   return trimmed;
 }
 
@@ -8592,7 +8642,7 @@ function CategorySelector({
     "Dentist",
     "Physiotherapy",
     "General Practitioner",
-    "Therapist / Psychologist",
+    "Psychologist",
     "Web Developer",
     "Electrician",
     "Plumber",
@@ -9023,6 +9073,17 @@ function AdminView({
   const [activeProFilter, setActiveProFilter] = useState<'recommended' | 'google'>('recommended');
   const [activeProSearchQuery, setActiveProSearchQuery] = useState('');
   const [activeProSort, setActiveProSort] = useState<'alphabet' | 'created_at'>('created_at');
+  const [adminProViewMode, setAdminProViewMode] = useState<'category' | 'list'>('category');
+  const [adminSelectedProCategory, setAdminSelectedProCategory] = useState<string>('All');
+  const [expandedAdminCategories, setExpandedAdminCategories] = useState<Record<string, boolean>>({});
+  const [proToDeleteConfirm, setProToDeleteConfirm] = useState<Professional | null>(null);
+  const [categoryToDeleteConfirm, setCategoryToDeleteConfirm] = useState<{
+    categoryName: string;
+    prosInCategory: Professional[];
+    tabType: 'recommended' | 'google';
+  } | null>(null);
+  const [isDeletingCategory, setIsDeletingCategory] = useState(false);
+  const [deletingCategoryProgress, setDeletingCategoryProgress] = useState<{ done: number; total: number } | null>(null);
   const [allTestimonies, setAllTestimonies] = useState<any[]>([]);
   const [testimoniesFilter, setTestimoniesFilter] = useState<'pending' | 'processed'>('pending');
   const [showConfirmModal, setShowConfirmModal] = useState(false);
@@ -10192,7 +10253,7 @@ function AdminView({
       "Dentist",
       "Physiotherapy",
       "General Practitioner",
-      "Therapist / Psychologist",
+      "Psychologist",
       "Web Developer",
       "Electrician",
       "Plumber",
@@ -10667,6 +10728,112 @@ function AdminView({
     e.preventDefault();
     e.stopPropagation();
     setShowConfirmModal(true);
+  };
+
+  const handleConfirmDeleteSinglePro = async () => {
+    if (!proToDeleteConfirm) return;
+    const target = proToDeleteConfirm;
+    setIsSubmitting(true);
+    setMsg(null);
+    try {
+      await proService.deleteProfessional(target.id);
+      setProToDeleteConfirm(null);
+      setMsg({ type: 'success', text: `"${target.name}" has been deleted and archived.` });
+      await fetchCompletedPros();
+      if (onRefetchPros) await onRefetchPros();
+    } catch (err: any) {
+      console.error('Error deleting pro:', err);
+      setMsg({ type: 'error', text: 'Failed to delete pro: ' + (err?.message || String(err)) });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const getProNormalizedCategoriesList = (pro: Professional): string[] => {
+    const raw: string[] = [];
+    if (Array.isArray(pro.categories)) {
+      raw.push(...pro.categories.map(c => String(c || '')));
+    } else if (typeof (pro as any).categories === 'string' && String((pro as any).categories).trim()) {
+      raw.push(...String((pro as any).categories).split(','));
+    }
+    if (typeof pro.category === 'string' && pro.category.trim()) {
+      raw.push(...pro.category.split(','));
+    }
+    const normalized = Array.from(
+      new Set(raw.map(c => normalizeCategoryName(c)).filter(Boolean))
+    );
+    return normalized.length > 0 ? normalized : ['Uncategorized'];
+  };
+
+  const handleConfirmDeleteCategory = async () => {
+    if (!categoryToDeleteConfirm || isDeletingCategory) return;
+    const { categoryName, prosInCategory } = categoryToDeleteConfirm;
+    setIsDeletingCategory(true);
+    setDeletingCategoryProgress({ done: 0, total: prosInCategory.length });
+    setMsg(null);
+
+    let deletedCount = 0;
+    let updatedCount = 0;
+    let errorCount = 0;
+
+    try {
+      for (let i = 0; i < prosInCategory.length; i++) {
+        const pro = prosInCategory[i];
+        try {
+          const proCats = getProNormalizedCategoriesList(pro);
+          const remainingCats = proCats.filter(
+            c => c.toLowerCase() !== categoryName.toLowerCase()
+          );
+
+          if (remainingCats.length > 0 && categoryName !== 'Uncategorized') {
+            const res = await proService.updateProfessional(pro.id, {
+              ...pro,
+              categories: remainingCats,
+              category: remainingCats.join(', '),
+              profession: remainingCats.join(', ')
+            });
+            if (res && (res as any).success === false) {
+              throw new Error((res as any).message || 'Update failed');
+            }
+            updatedCount++;
+          } else {
+            await proService.deleteProfessional(pro.id);
+            deletedCount++;
+          }
+        } catch (err) {
+          console.error(`Failed deleting category "${categoryName}" for pro ${pro.id}:`, err);
+          errorCount++;
+        }
+        setDeletingCategoryProgress({ done: i + 1, total: prosInCategory.length });
+      }
+
+      await fetchCompletedPros();
+      if (onRefetchPros) await onRefetchPros();
+
+      if (adminSelectedProCategory.toLowerCase() === categoryName.toLowerCase()) {
+        setAdminSelectedProCategory('All');
+      }
+
+      setCategoryToDeleteConfirm(null);
+
+      if (errorCount > 0) {
+        setMsg({
+          type: 'error',
+          text: `Category "${categoryName}" processed with ${errorCount} error(s) (${deletedCount} deleted, ${updatedCount} updated).`
+        });
+      } else {
+        const parts: string[] = [];
+        if (deletedCount > 0) parts.push(`${deletedCount} professional(s) deleted & archived`);
+        if (updatedCount > 0) parts.push(`${updatedCount} multi-category professional(s) updated`);
+        setMsg({
+          type: 'success',
+          text: `Category "${categoryName}" removed (${parts.join(', ') || 'completed'}).`
+        });
+      }
+    } finally {
+      setIsDeletingCategory(false);
+      setDeletingCategoryProgress(null);
+    }
   };
 
   return (
@@ -12207,15 +12374,41 @@ function AdminView({
           )}
 
           {activeTab === 'completed' && (() => {
-            const filteredCompletedPros = completedPros.filter(pro => {
-              const matchesType = activeProFilter === 'recommended' ? pro.is_recommended !== false : pro.is_recommended === false;
-              if (!matchesType) return false;
+            const prosInActiveTab = completedPros.filter(pro =>
+              activeProFilter === 'recommended' ? pro.is_recommended !== false : pro.is_recommended === false
+            );
+
+            // Compute categories and counts for the active tab before search/category filtering
+            const tabCategoryCountMap = new globalThis.Map<string, number>();
+            prosInActiveTab.forEach(pro => {
+              getProNormalizedCategoriesList(pro).forEach(cat => {
+                tabCategoryCountMap.set(cat, (tabCategoryCountMap.get(cat) || 0) + 1);
+              });
+            });
+
+            const availableTabCategories = Array.from(tabCategoryCountMap.keys()).sort((a, b) => {
+              if (a === 'Uncategorized') return 1;
+              if (b === 'Uncategorized') return -1;
+              return a.localeCompare(b, undefined, { sensitivity: 'base' });
+            });
+
+            const effectiveSelectedCategory =
+              adminSelectedProCategory !== 'All' && !tabCategoryCountMap.has(adminSelectedProCategory)
+                ? 'All'
+                : adminSelectedProCategory;
+
+            const filteredCompletedPros = prosInActiveTab.filter(pro => {
+              if (effectiveSelectedCategory !== 'All') {
+                const proCats = getProNormalizedCategoriesList(pro);
+                if (!proCats.includes(effectiveSelectedCategory)) return false;
+              }
 
               if (activeProSearchQuery.trim()) {
                 const q = activeProSearchQuery.toLowerCase().trim();
                 const nameStr = (pro.name || '').toLowerCase();
                 const companyStr = (pro.company_name || '').toLowerCase();
                 const catStr = (pro.category || '').toLowerCase();
+                const normCatStr = getProNormalizedCategoriesList(pro).join(' ').toLowerCase();
                 const bioStr = (pro.bio || '').toLowerCase();
                 const locStr = (pro.location || '').toLowerCase();
                 const phoneStr = (pro.phone || '').toLowerCase();
@@ -12224,6 +12417,7 @@ function AdminView({
                 const matchesQuery = nameStr.includes(q) ||
                   companyStr.includes(q) ||
                   catStr.includes(q) ||
+                  normCatStr.includes(q) ||
                   bioStr.includes(q) ||
                   locStr.includes(q) ||
                   phoneStr.includes(q) ||
@@ -12245,84 +12439,259 @@ function AdminView({
               }
             });
 
+            // Group pros by normalized category for Category View
+            const groupedMap = new globalThis.Map<string, Professional[]>();
+            sortedCompletedPros.forEach(pro => {
+              const cats = effectiveSelectedCategory !== 'All'
+                ? [effectiveSelectedCategory]
+                : getProNormalizedCategoriesList(pro);
+              cats.forEach(cat => {
+                if (!groupedMap.has(cat)) groupedMap.set(cat, []);
+                groupedMap.get(cat)!.push(pro);
+              });
+            });
+
+            const categoryGroups = Array.from(groupedMap.entries())
+              .sort(([a], [b]) => {
+                if (a === 'Uncategorized') return 1;
+                if (b === 'Uncategorized') return -1;
+                return a.localeCompare(b, undefined, { sensitivity: 'base' });
+              })
+              .map(([categoryName, prosList]) => ({ categoryName, prosList }));
+
             const recommendedCount = completedPros.filter(p => p.is_recommended !== false).length;
             const googleCount = completedPros.filter(p => p.is_recommended === false).length;
 
-            return (
-              <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
-                {/* Sub-tabs for Active Professionals */}
-                <div className="flex p-1 sm:p-1.5 bg-slate-100/80 backdrop-blur-sm rounded-2xl sm:rounded-[24px] border border-slate-200/50 w-full sm:w-fit overflow-x-auto min-w-0 shrink-0 no-scrollbar">
-                  <button
-                    onClick={() => setActiveProFilter('recommended')}
-                    className={cn(
-                      "px-3.5 sm:px-6 py-2 sm:py-2.5 rounded-[14px] sm:rounded-[18px] text-[10px] sm:text-[11px] font-bold uppercase tracking-wider sm:tracking-widest transition-all flex items-center justify-center gap-1.5 sm:gap-2 flex-1 sm:flex-none whitespace-nowrap",
-                      activeProFilter === 'recommended' 
-                        ? "bg-white text-indigo-600 shadow-sm border border-slate-200/50" 
-                        : "text-slate-400 hover:text-slate-600"
+            const isSearchingOrSingleCategory =
+              activeProSearchQuery.trim().length > 0 ||
+              effectiveSelectedCategory !== 'All' ||
+              categoryGroups.length <= 2;
+
+            const allGroupsExpanded =
+              categoryGroups.length > 0 &&
+              categoryGroups.every(g =>
+                isSearchingOrSingleCategory
+                  ? expandedAdminCategories[g.categoryName] !== false
+                  : !!expandedAdminCategories[g.categoryName]
+              );
+
+            const toggleAllCategoryGroups = () => {
+              const nextState: Record<string, boolean> = { ...expandedAdminCategories };
+              const targetExpanded = !allGroupsExpanded;
+              categoryGroups.forEach(g => {
+                nextState[g.categoryName] = targetExpanded;
+              });
+              setExpandedAdminCategories(nextState);
+            };
+
+            const renderAdminProRow = (pro: Professional) => (
+              <div key={pro.id} className="bg-white p-3.5 md:p-5 rounded-2xl border border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 w-full max-w-full overflow-hidden hover:border-slate-200 transition-colors">
+                <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1 overflow-hidden">
+                  {pro.image ? (
+                    <img src={pro.image} alt="" className="w-11 h-11 rounded-full object-cover shadow-sm border border-slate-100 shrink-0" referrerPolicy="no-referrer" />
+                  ) : (
+                    <div className="w-11 h-11 rounded-full bg-slate-100 flex items-center justify-center border border-slate-100 shrink-0 text-slate-400">
+                      <User className="w-5 h-5" />
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1 overflow-hidden">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h4 className="font-bold text-slate-900 text-sm truncate max-w-full">{pro.name}</h4>
+                      {pro.is_recommended === false ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-orange-50 text-orange-700 border border-orange-200 shrink-0 select-none">
+                          <span className="font-black text-[9px]">G</span>
+                          Google pro
+                        </span>
+                      ) : pro.has_filled_form ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-600 border border-emerald-100 shrink-0 select-none">
+                          <CheckCircle2 className="w-3 h-3 text-emerald-500 fill-emerald-50/50" />
+                          Form Filled
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200 shrink-0 select-none">
+                          <AlertCircle className="w-3 h-3 text-slate-400" />
+                          Form Pending
+                        </span>
+                      )}
+                    </div>
+                    {pro.company_name && (
+                      <p className="text-xs font-semibold text-slate-600 truncate">{pro.company_name}</p>
                     )}
+                    <p className="text-xs text-slate-500 truncate">{getProNormalizedCategoriesList(pro).join(', ')}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 sm:gap-2.5 bg-slate-50 sm:bg-transparent p-2 sm:p-0 rounded-xl sm:rounded-none shrink-0 justify-end">
+                  <button
+                    type="button"
+                    onClick={() => handleStartEditing(pro)}
+                    className="p-2 sm:px-3 sm:py-2 bg-white sm:bg-slate-50 text-slate-600 hover:text-brand-blue hover:bg-brand-blue/5 rounded-xl transition-all shadow-sm sm:shadow-none flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
+                    title="Edit Professional"
                   >
-                    <Star className={cn("w-3.5 h-3.5", activeProFilter === 'recommended' ? "fill-indigo-600" : "fill-none")} />
-                    Recommended
-                    <span className={cn(
-                      "ml-1 px-1.5 py-0.5 rounded-full text-[9px]",
-                      activeProFilter === 'recommended' ? "bg-indigo-50 text-indigo-600" : "bg-slate-200 text-slate-500"
-                    )}>
-                      {recommendedCount}
-                    </span>
+                    <Edit2 className="w-4 h-4 text-brand-blue" />
+                    <span>Edit</span>
                   </button>
                   <button
-                    onClick={() => setActiveProFilter('google')}
-                    className={cn(
-                      "px-3.5 sm:px-6 py-2 sm:py-2.5 rounded-[14px] sm:rounded-[18px] text-[10px] sm:text-[11px] font-bold uppercase tracking-wider sm:tracking-widest transition-all flex items-center justify-center gap-1.5 sm:gap-2 flex-1 sm:flex-none whitespace-nowrap",
-                      activeProFilter === 'google' 
-                        ? "bg-white text-brand-blue shadow-sm border border-slate-200/50" 
-                        : "text-slate-400 hover:text-slate-600"
-                    )}
+                    type="button"
+                    onClick={() => setProToDeleteConfirm(pro)}
+                    className="p-2 sm:px-2.5 sm:py-2 bg-white sm:bg-slate-50 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-all shadow-sm sm:shadow-none flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
+                    title="Delete Professional"
                   >
-                    <Search className="w-3.5 h-3.5" />
-                    Google Pros
-                    <span className={cn(
-                      "ml-1 px-1.5 py-0.5 rounded-full text-[9px]",
-                      activeProFilter === 'google' ? "bg-brand-blue/10 text-brand-blue" : "bg-slate-200 text-slate-500"
-                    )}>
-                      {googleCount}
-                    </span>
+                    <Trash2 className="w-4 h-4 text-rose-500" />
+                    <span className="sm:hidden">Delete</span>
                   </button>
                 </div>
+              </div>
+            );
 
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-                  {/* Search Bar for Pros */}
-                  <div className="relative flex-1">
-                    <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="text"
-                      placeholder={`Search in ${activeProFilter === 'recommended' ? 'Recommended' : 'Google Pros'} (name, category, location, phone...)...`}
-                      value={activeProSearchQuery}
-                      onChange={(e) => setActiveProSearchQuery(e.target.value)}
-                      className="w-full pl-10 pr-9 py-2.5 bg-white border border-slate-200 rounded-2xl text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/10 transition-all shadow-xs"
-                    />
-                    {activeProSearchQuery && (
-                      <button
-                        onClick={() => setActiveProSearchQuery('')}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100 transition-colors"
-                        title="Clear search"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+            return (
+              <div className="space-y-5 animate-in fade-in slide-in-from-bottom-4 duration-500">
+                {/* Sub-tabs for Active Professionals */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex p-1 sm:p-1.5 bg-slate-100/80 backdrop-blur-sm rounded-2xl sm:rounded-[24px] border border-slate-200/50 w-full sm:w-fit overflow-x-auto min-w-0 shrink-0 no-scrollbar">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveProFilter('recommended');
+                        setAdminSelectedProCategory('All');
+                      }}
+                      className={cn(
+                        "px-3.5 sm:px-6 py-2 sm:py-2.5 rounded-[14px] sm:rounded-[18px] text-[10px] sm:text-[11px] font-bold uppercase tracking-wider sm:tracking-widest transition-all flex items-center justify-center gap-1.5 sm:gap-2 flex-1 sm:flex-none whitespace-nowrap cursor-pointer",
+                        activeProFilter === 'recommended' 
+                          ? "bg-white text-indigo-600 shadow-sm border border-slate-200/50" 
+                          : "text-slate-400 hover:text-slate-600"
+                      )}
+                    >
+                      <Star className={cn("w-3.5 h-3.5", activeProFilter === 'recommended' ? "fill-indigo-600" : "fill-none")} />
+                      Recommended
+                      <span className={cn(
+                        "ml-1 px-1.5 py-0.5 rounded-full text-[9px]",
+                        activeProFilter === 'recommended' ? "bg-indigo-50 text-indigo-600" : "bg-slate-200 text-slate-500"
+                      )}>
+                        {recommendedCount}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveProFilter('google');
+                        setAdminSelectedProCategory('All');
+                      }}
+                      className={cn(
+                        "px-3.5 sm:px-6 py-2 sm:py-2.5 rounded-[14px] sm:rounded-[18px] text-[10px] sm:text-[11px] font-bold uppercase tracking-wider sm:tracking-widest transition-all flex items-center justify-center gap-1.5 sm:gap-2 flex-1 sm:flex-none whitespace-nowrap cursor-pointer",
+                        activeProFilter === 'google' 
+                          ? "bg-white text-brand-blue shadow-sm border border-slate-200/50" 
+                          : "text-slate-400 hover:text-slate-600"
+                      )}
+                    >
+                      <Search className="w-3.5 h-3.5" />
+                      Google Pros
+                      <span className={cn(
+                        "ml-1 px-1.5 py-0.5 rounded-full text-[9px]",
+                        activeProFilter === 'google' ? "bg-brand-blue/10 text-brand-blue" : "bg-slate-200 text-slate-500"
+                      )}>
+                        {googleCount}
+                      </span>
+                    </button>
                   </div>
 
-                  <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                  {/* View Mode Toggle: By Category vs Flat List */}
+                  <div className="flex items-center gap-1 p-1 bg-slate-100/80 rounded-2xl border border-slate-200/50 self-start sm:self-auto shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setAdminProViewMode('category')}
+                      className={cn(
+                        "px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 transition-all cursor-pointer",
+                        adminProViewMode === 'category'
+                          ? "bg-white text-brand-navy shadow-xs border border-slate-200/60"
+                          : "text-slate-500 hover:text-slate-700"
+                      )}
+                    >
+                      <LayoutGrid className="w-3.5 h-3.5 text-brand-blue" />
+                      <span>By Category</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAdminProViewMode('list')}
+                      className={cn(
+                        "px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 transition-all cursor-pointer",
+                        adminProViewMode === 'list'
+                          ? "bg-white text-brand-navy shadow-xs border border-slate-200/60"
+                          : "text-slate-500 hover:text-slate-700"
+                      )}
+                    >
+                      <ListIcon className="w-3.5 h-3.5 text-brand-blue" />
+                      <span>All List</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Search, Category Filter & Sort Toolbar */}
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div className="flex flex-col sm:flex-row flex-1 gap-2.5">
+                    {/* Search Bar */}
+                    <div className="relative flex-1">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        placeholder={`Search in ${activeProFilter === 'recommended' ? 'Recommended' : 'Google Pros'} (name, category, location, phone...)...`}
+                        value={activeProSearchQuery}
+                        onChange={(e) => setActiveProSearchQuery(e.target.value)}
+                        className="w-full pl-10 pr-9 py-2.5 bg-white border border-slate-200 rounded-2xl text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/10 transition-all shadow-xs"
+                      />
+                      {activeProSearchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveProSearchQuery('')}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100 transition-colors cursor-pointer"
+                          title="Clear search"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Category Filter Dropdown */}
+                    <div className="relative sm:w-60 shrink-0">
+                      <Tag className="w-3.5 h-3.5 text-brand-blue absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <select
+                        aria-label="Filter by category"
+                        value={effectiveSelectedCategory}
+                        onChange={(e) => setAdminSelectedProCategory(e.target.value)}
+                        className="w-full pl-9 pr-8 py-2.5 bg-white border border-slate-200 rounded-2xl text-xs font-semibold text-slate-700 outline-none focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/10 transition-all shadow-xs appearance-none cursor-pointer"
+                      >
+                        <option value="All">All Categories ({availableTabCategories.length})</option>
+                        {availableTabCategories.map(cat => (
+                          <option key={cat} value={cat}>
+                            {cat} ({tabCategoryCountMap.get(cat) || 0})
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2.5 shrink-0">
                     <span className="text-[10px] bg-brand-blue/10 text-brand-blue px-2.5 py-1 rounded-full font-bold uppercase tracking-widest shrink-0">
-                      {sortedCompletedPros.length} {activeProFilter === 'recommended' ? 'Vetted' : 'Imported'}
+                      {sortedCompletedPros.length} {activeProFilter === 'recommended' ? 'Vetted' : 'Imported'} · {categoryGroups.length} {categoryGroups.length === 1 ? 'category' : 'categories'}
                     </span>
+
+                    {adminProViewMode === 'category' && categoryGroups.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={toggleAllCategoryGroups}
+                        className="text-xs bg-white hover:bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-semibold text-slate-600 transition-colors cursor-pointer shadow-xs"
+                      >
+                        {allGroupsExpanded ? 'Collapse all' : 'Expand all'}
+                      </button>
+                    )}
+
                     <div className="flex items-center gap-2">
                       <label htmlFor="active-pro-sort" className="text-xs text-slate-500 font-medium whitespace-nowrap">Sort by:</label>
                       <select
                         id="active-pro-sort"
                         value={activeProSort}
                         onChange={(e) => setActiveProSort(e.target.value as 'alphabet' | 'created_at')}
-                        className="text-xs bg-white border border-slate-200 rounded-xl px-3 py-2 font-medium text-slate-700 outline-none focus:border-brand-blue transition-colors cursor-pointer shadow-sm"
+                        className="text-xs bg-white border border-slate-200 rounded-xl px-3 py-2 font-medium text-slate-700 outline-none focus:border-brand-blue transition-colors cursor-pointer shadow-xs"
                       >
                         <option value="created_at">Creation Date (Newest)</option>
                         <option value="alphabet">Alphabetical (A-Z)</option>
@@ -12331,93 +12700,122 @@ function AdminView({
                   </div>
                 </div>
 
-                <div className="grid gap-4 w-full max-w-full">
-                  {sortedCompletedPros.length > 0 ? (
-                    sortedCompletedPros.map((pro) => (
-                      <div key={pro.id} className="bg-white p-4 md:p-6 rounded-3xl border border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4 w-full max-w-full overflow-hidden">
-                        <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1 overflow-hidden">
-                          {pro.image ? (
-                            <img src={pro.image} alt="" className="w-12 h-12 rounded-full object-cover shadow-sm border border-slate-100 shrink-0" referrerPolicy="no-referrer" />
-                          ) : (
-                            <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center border border-slate-100 shrink-0 text-slate-400">
-                              <User className="w-6 h-6" />
+                {/* Main Content: By Category OR Flat List */}
+                {sortedCompletedPros.length === 0 ? (
+                  <div className="text-center py-12 bg-white rounded-3xl border border-dashed border-slate-200">
+                    <p className="text-slate-400 text-sm font-medium">
+                      {activeProSearchQuery || effectiveSelectedCategory !== 'All'
+                        ? `No professionals found matching your current filter.`
+                        : 'No professionals added yet.'}
+                    </p>
+                    {(activeProSearchQuery || effectiveSelectedCategory !== 'All') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveProSearchQuery('');
+                          setAdminSelectedProCategory('All');
+                        }}
+                        className="mt-3 px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                      >
+                        Clear filters
+                      </button>
+                    )}
+                  </div>
+                ) : adminProViewMode === 'category' ? (
+                  <div className="space-y-3.5 w-full max-w-full">
+                    {categoryGroups.map(({ categoryName, prosList }) => {
+                      const isExpanded = isSearchingOrSingleCategory
+                        ? expandedAdminCategories[categoryName] !== false
+                        : !!expandedAdminCategories[categoryName];
+
+                      // Full list of pros in the active tab belonging to this category (used when deleting the entire category)
+                      const allTabProsInCategory = prosInActiveTab.filter(p =>
+                        getProNormalizedCategoriesList(p).includes(categoryName)
+                      );
+
+                      return (
+                        <div
+                          key={categoryName}
+                          className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden transition-all"
+                        >
+                          {/* Category Section Header */}
+                          <div
+                            role="button"
+                            tabIndex={0}
+                            onClick={() =>
+                              setExpandedAdminCategories(prev => ({
+                                ...prev,
+                                [categoryName]: !isExpanded
+                              }))
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setExpandedAdminCategories(prev => ({
+                                  ...prev,
+                                  [categoryName]: !isExpanded
+                                }));
+                              }
+                            }}
+                            className="px-4 sm:px-6 py-4 flex items-center justify-between gap-3 cursor-pointer hover:bg-slate-50/80 transition-colors select-none"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className={cn(
+                                "w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors",
+                                isExpanded ? "bg-brand-blue text-white" : "bg-brand-blue/10 text-brand-blue"
+                              )}>
+                                <Tag className="w-4 h-4" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <h4 className="font-bold text-slate-900 text-sm sm:text-base truncate">
+                                    {categoryName}
+                                  </h4>
+                                  <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-bold tabular-nums shrink-0">
+                                    {prosList.length} {prosList.length === 1 ? 'pro' : 'pros'}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setCategoryToDeleteConfirm({
+                                    categoryName,
+                                    prosInCategory: allTabProsInCategory,
+                                    tabType: activeProFilter
+                                  });
+                                }}
+                                className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-rose-50/80 hover:bg-rose-100 text-rose-600 border border-rose-200/60 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                                title={`Delete category "${categoryName}"`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span className="hidden sm:inline">Delete category</span>
+                              </button>
+                              <div className="w-8 h-8 rounded-xl bg-slate-100/80 flex items-center justify-center text-slate-500">
+                                <ChevronDown className={cn("w-4 h-4 transition-transform duration-200", isExpanded && "rotate-180")} />
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Category Pros List */}
+                          {isExpanded && (
+                            <div className="px-3 sm:px-5 pb-4 pt-2 border-t border-slate-100 bg-slate-50/50 space-y-2.5">
+                              {prosList.map(pro => renderAdminProRow(pro))}
                             </div>
                           )}
-                          <div className="min-w-0 flex-1 overflow-hidden">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <h4 className="font-bold text-slate-900 truncate max-w-full">{pro.name}</h4>
-                              {pro.is_recommended === false ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-orange-50 text-orange-700 border border-orange-200 shrink-0 select-none">
-                                  <span className="font-black text-[9px]">G</span>
-                                  Google pro
-                                </span>
-                              ) : pro.has_filled_form ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-600 border border-emerald-100 shrink-0 select-none">
-                                  <CheckCircle2 className="w-3 h-3 text-emerald-500 fill-emerald-50/50" />
-                                  Form Filled
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200 shrink-0 select-none">
-                                  <AlertCircle className="w-3 h-3 text-slate-400" />
-                                  Form Pending
-                                </span>
-                              )}
-                            </div>
-                            {pro.company_name && (
-                              <p className="text-xs font-semibold text-slate-600 truncate">{pro.company_name}</p>
-                            )}
-                            <p className="text-xs text-slate-500 truncate">{pro.category}</p>
-                          </div>
                         </div>
-                        <div className="flex items-center gap-2 sm:gap-3 bg-slate-50 sm:bg-transparent p-2 sm:p-0 rounded-2xl sm:rounded-none shrink-0 justify-end">
-                           <button 
-                             onClick={() => handleStartEditing(pro)}
-                             className="p-2.5 bg-white sm:bg-slate-50 text-slate-600 hover:text-brand-blue hover:bg-brand-blue/5 rounded-xl transition-all shadow-sm sm:shadow-none flex items-center gap-1.5 text-xs font-semibold"
-                             title="Edit Professional"
-                           >
-                             <Edit2 className="w-4 h-4 text-brand-blue" />
-                             <span>Edit</span>
-                           </button>
-                           <button 
-                             onClick={async () => {
-                               if (window.confirm(`Are you sure you want to delete "${pro.name}"?`)) {
-                                 try {
-                                   await proService.deleteProfessional(pro.id);
-                                   setMsg({ type: 'success', text: 'Professional deleted successfully!' });
-                                   fetchCompletedPros();
-                                   if (onRefetchPros) await onRefetchPros();
-                                 } catch (err: any) {
-                                   setMsg({ type: 'error', text: 'Failed to delete pro: ' + err.message });
-                                 }
-                               }
-                             }}
-                             className="p-2.5 bg-white sm:bg-slate-50 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-all shadow-sm sm:shadow-none flex items-center gap-1.5 text-xs font-semibold"
-                             title="Delete Professional"
-                           >
-                             <Trash2 className="w-4 h-4 text-rose-500" />
-                             <span className="sm:hidden">Delete</span>
-                           </button>
-                        </div>
-                      </div>
-                    ))
-                  ) : (
-                    <div className="text-center py-12 bg-white rounded-3xl border border-dashed border-slate-200">
-                      <p className="text-slate-400 text-sm font-medium">
-                        {activeProSearchQuery
-                          ? `No professionals found matching "${activeProSearchQuery}"`
-                          : 'No professionals added yet.'}
-                      </p>
-                      {activeProSearchQuery && (
-                        <button
-                          onClick={() => setActiveProSearchQuery('')}
-                          className="mt-3 px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold rounded-xl transition-colors"
-                        >
-                          Clear search
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="grid gap-3.5 w-full max-w-full">
+                    {sortedCompletedPros.map(pro => renderAdminProRow(pro))}
+                  </div>
+                )}
               </div>
             );
           })()}
@@ -14047,7 +14445,7 @@ Wrap up your guide with a warm closing thought for newcomers settling into Valen
         onSavePartners={handleSavePartnersList}
       />
 
-      {/* Delete Confirmation Modal */}
+      {/* Delete Confirmation Modal (Edit Pro view) */}
       <AnimatePresence>
         {showConfirmModal && (
           <motion.div
@@ -14094,6 +14492,165 @@ Wrap up your guide with a warm closing thought for newcomers settling into Valen
             </motion.div>
           </motion.div>
         )}
+      </AnimatePresence>
+
+      {/* Single Pro Delete Confirmation Modal (Active Directory List / Category View) */}
+      <AnimatePresence>
+        {proToDeleteConfirm && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-x-0 bottom-[80px] md:inset-0 z-[100] flex items-end sm:items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm"
+            style={{ top: 'calc(60px + env(safe-area-inset-top, 0px))' }}
+            onClick={() => !isSubmitting && setProToDeleteConfirm(null)}
+          >
+            <motion.div
+              initial={{ y: 100, scale: 0.9 }}
+              animate={{ y: 0, scale: 1 }}
+              exit={{ y: 100, scale: 0.9 }}
+              className="w-full max-w-sm bg-white rounded-[32px] p-8 shadow-2xl overflow-hidden relative"
+              onClick={e => e.stopPropagation()}
+            >
+              <div className="absolute top-0 left-0 w-full h-1 bg-rose-500" />
+              <div className="flex flex-col items-center text-center space-y-4">
+                <div className="w-16 h-16 bg-rose-50 rounded-2xl flex items-center justify-center">
+                  <Trash2 className="w-8 h-8 text-rose-500" />
+                </div>
+                <div className="space-y-2">
+                  <h3 className="text-xl font-bold text-slate-900">Delete Professional</h3>
+                  <p className="text-sm text-slate-500 leading-relaxed">
+                    Are you sure you want to delete <strong className="text-slate-800">{proToDeleteConfirm.name}</strong>? This profile will be archived and removed from the directory.
+                  </p>
+                </div>
+                <div className="flex flex-col w-full gap-3 pt-3">
+                  <button
+                    type="button"
+                    onClick={handleConfirmDeleteSinglePro}
+                    disabled={isSubmitting}
+                    className="w-full h-13 bg-rose-500 text-white rounded-2xl font-bold uppercase tracking-widest text-xs hover:bg-rose-600 transition-all shadow-lg shadow-rose-200 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                  >
+                    {isSubmitting ? <Loader2 className="w-5 h-5 animate-spin" /> : "Yes, delete professional"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setProToDeleteConfirm(null)}
+                    disabled={isSubmitting}
+                    className="w-full h-13 bg-slate-100 text-slate-600 rounded-2xl font-bold uppercase tracking-widest text-xs hover:bg-slate-200 transition-all cursor-pointer disabled:opacity-60"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Delete Entire Category Confirmation Modal */}
+      <AnimatePresence>
+        {categoryToDeleteConfirm && (() => {
+          const { categoryName, prosInCategory, tabType } = categoryToDeleteConfirm;
+          const multiCatCount = categoryName === 'Uncategorized'
+            ? 0
+            : prosInCategory.filter(p =>
+                getProNormalizedCategoriesList(p).filter(
+                  c => c.toLowerCase() !== categoryName.toLowerCase()
+                ).length > 0
+              ).length;
+          const deleteCount = prosInCategory.length - multiCatCount;
+
+          return (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-x-0 bottom-[80px] md:inset-0 z-[100] flex items-end sm:items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm"
+              style={{ top: 'calc(60px + env(safe-area-inset-top, 0px))' }}
+              onClick={() => !isDeletingCategory && setCategoryToDeleteConfirm(null)}
+            >
+              <motion.div
+                initial={{ y: 100, scale: 0.9 }}
+                animate={{ y: 0, scale: 1 }}
+                exit={{ y: 100, scale: 0.9 }}
+                className="w-full max-w-md bg-white rounded-[32px] p-7 sm:p-8 shadow-2xl overflow-hidden relative"
+                onClick={e => e.stopPropagation()}
+              >
+                <div className="absolute top-0 left-0 w-full h-1.5 bg-rose-500" />
+                <div className="flex flex-col items-center text-center space-y-4">
+                  <div className="w-16 h-16 bg-rose-50 rounded-2xl flex items-center justify-center">
+                    <AlertTriangle className="w-8 h-8 text-rose-500" />
+                  </div>
+                  <div className="space-y-2">
+                    <h3 className="text-xl font-bold text-slate-900">Delete Category?</h3>
+                    <p className="text-sm text-slate-600 leading-relaxed">
+                      You are about to remove the category <strong className="text-slate-900">"{categoryName}"</strong> from{' '}
+                      <strong className="text-slate-900">
+                        {tabType === 'recommended' ? 'Recommended Pros' : 'Google Pros'}
+                      </strong>.
+                    </p>
+                  </div>
+
+                  <div className="w-full bg-rose-50/70 border border-rose-200/80 rounded-2xl p-4 text-left space-y-1.5 text-xs text-rose-900">
+                    <p className="font-bold">Impact summary ({prosInCategory.length} {prosInCategory.length === 1 ? 'professional' : 'professionals'}):</p>
+                    {deleteCount > 0 && (
+                      <p>• <strong>{deleteCount}</strong> {deleteCount === 1 ? 'professional' : 'professionals'} solely in this category will be <strong>deleted and archived</strong>.</p>
+                    )}
+                    {multiCatCount > 0 && (
+                      <p>• <strong>{multiCatCount}</strong> multi-category {multiCatCount === 1 ? 'professional' : 'professionals'} will keep their other categories and only have "{categoryName}" removed.</p>
+                    )}
+                  </div>
+
+                  {isDeletingCategory && deletingCategoryProgress && (
+                    <div className="w-full space-y-1.5">
+                      <div className="flex justify-between text-[11px] font-bold text-slate-500">
+                        <span>Removing category...</span>
+                        <span>{deletingCategoryProgress.done} / {deletingCategoryProgress.total}</span>
+                      </div>
+                      <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-rose-500 transition-all duration-200"
+                          style={{
+                            width: `${Math.round((deletingCategoryProgress.done / Math.max(1, deletingCategoryProgress.total)) * 100)}%`
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex flex-col w-full gap-2.5 pt-2">
+                    <button
+                      type="button"
+                      onClick={handleConfirmDeleteCategory}
+                      disabled={isDeletingCategory}
+                      className="w-full h-13 bg-rose-600 text-white rounded-2xl font-bold uppercase tracking-widest text-xs hover:bg-rose-700 transition-all shadow-lg shadow-rose-200 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                    >
+                      {isDeletingCategory ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>Deleting...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Trash2 className="w-4 h-4" />
+                          <span>Yes, delete "{categoryName}"</span>
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCategoryToDeleteConfirm(null)}
+                      disabled={isDeletingCategory}
+                      className="w-full h-13 bg-slate-100 text-slate-600 rounded-2xl font-bold uppercase tracking-widest text-xs hover:bg-slate-200 transition-all cursor-pointer disabled:opacity-60"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              </motion.div>
+            </motion.div>
+          );
+        })()}
       </AnimatePresence>
       </div>
     </div>
@@ -19508,22 +20065,8 @@ function computeProSearchScore(pro: any, searchStr: string): number {
   const [mapCenter, setMapCenter] = useState<{ lat: number; lng: number } | null>(null);
   const [expandedProId, setExpandedProId] = useState<string | number | null>(null);
 
-  const STANDARD_PRO_CATEGORIES = useMemo(() => [
-    'Accountant', 'Architect', 'Babysitter', 'Carpenter', 'Chiropractor', 'Cleaner',
-    'Dentist', 'Dermatologist', 'Doctor', 'Electrician', 'Gestor', 'Gynecologist',
-    'Hairdresser', 'Handyman', 'Insurance', 'Interior Designer', 'Language Tutor',
-    'Lawyer', 'Locksmith', 'Mechanic', 'Mover', 'Notary', 'Nutritionist',
-    'Ophthalmologist', 'Optician', 'Osteopath', 'Painter', 'Pediatrician',
-    'Personal Trainer', 'Pest Control', 'Photographer', 'Physiotherapist', 'Plumber',
-    'Psychologist', 'Real Estate', 'Tailor', 'Tax Advisor', 'Translator', 'Veterinarian'
-  ], []);
-
   const allProfessions = useMemo(() => {
     const list = new Set<string>();
-    STANDARD_PRO_CATEGORIES.forEach(c => {
-      const norm = normalizeCategoryName(c);
-      if (norm) list.add(norm);
-    });
     (allPros || []).forEach(p => {
       if (!p) return;
       if (p.categories && Array.isArray(p.categories)) {
@@ -19541,7 +20084,7 @@ function computeProSearchScore(pro: any, searchStr: string): number {
       }
     });
     return Array.from(list).sort();
-  }, [allPros, STANDARD_PRO_CATEGORIES]);
+  }, [allPros]);
 
   const matchingCategories = useMemo(() => {
     if (!search || typeof search !== 'string' || !search.trim() || searchMode !== 'standard') return [];

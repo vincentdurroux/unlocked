@@ -234,7 +234,7 @@ const QUICK_PROFESSION_PRESETS = [
   { label: 'Physiotherapist', query: 'physiotherapist', category: 'Physiotherapy' },
   { label: 'Dentist', query: 'dentist', category: 'Dentist' },
   { label: 'Doctor / GP', query: 'medical clinic doctor', category: 'General Practitioner' },
-  { label: 'Psychologist', query: 'psychologist therapist', category: 'Therapist / Psychologist' },
+  { label: 'Psychologist', query: 'psychologist therapist', category: 'Psychologist' },
   { label: 'Plumber', query: 'fontanero plumber', category: 'Plumber' },
   { label: 'Electrician', query: 'electricista electrician', category: 'Electrician' },
   { label: 'Locksmith', query: 'cerrajero locksmith', category: 'Locksmith' },
@@ -380,7 +380,7 @@ function inferCategoryFromPlace(
   const rules: Array<{ match: RegExp; target: string }> = [
     { match: /physio|fisioterap|osteopat|chiropract/, target: 'Physiotherapy' },
     { match: /dentist|dental|odontolog|ortodon/, target: 'Dentist' },
-    { match: /psycholog|psicolog|therap|counsel/, target: 'Therapist / Psychologist' },
+    { match: /psycholog|psicolog|therap|counsel/, target: 'Psychologist' },
     { match: /doctor|medic|clinic|health|gp|pediatr/, target: 'General Practitioner' },
     { match: /plumb|fontaner/, target: 'Plumber' },
     { match: /electri/, target: 'Electrician' },
