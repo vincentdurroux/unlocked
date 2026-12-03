@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Download, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { oneSignalService } from '../services/oneSignalService';
 
 const APP_STORE_URL = 'https://apps.apple.com/es/app/mycityunlocked/id6780855463?l=en-GB';
@@ -151,40 +151,54 @@ export const MobileAppDownloadBanner: React.FC<{
     <AnimatePresence>
       {isVisible && platform && (
         <motion.div
-          initial={{ y: -56, opacity: 0 }}
+          initial={{ y: -64, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
-          exit={{ y: -56, opacity: 0 }}
-          transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-          style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 8px)' }}
-          className="w-full bg-white/95 backdrop-blur-md border-b border-slate-200/90 px-3 pb-2.5 shadow-[0_6px_20px_rgba(10,15,44,0.08)] shrink-0 z-40"
+          exit={{ y: -64, opacity: 0 }}
+          transition={{ type: 'spring', stiffness: 400, damping: 34, mass: 0.85 }}
+          style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 7px)' }}
+          className="w-full bg-[#F8F8FA]/88 backdrop-blur-2xl backdrop-saturate-150 border-b border-black/[0.08] px-2.5 sm:px-4 pb-2.5 shadow-[0_4px_18px_rgba(10,15,44,0.06)] shrink-0 z-40"
           role="region"
           aria-label="Download MyCityUnlocked App"
         >
-          <div className="max-w-3xl mx-auto flex items-center gap-2.5">
+          <div className="max-w-3xl mx-auto flex items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={handleDismiss}
               aria-label="Dismiss app download banner"
-              className="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors shrink-0 cursor-pointer"
+              className="w-6 h-6 rounded-full flex items-center justify-center text-slate-400/90 hover:text-slate-700 hover:bg-black/[0.05] transition-colors shrink-0 cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              <X className="w-3.5 h-3.5 stroke-[2.25]" />
             </button>
 
-            <img
-              src="/logo2.png"
-              alt="MyCityUnlocked"
-              className="w-10 h-10 rounded-xl object-cover border border-slate-200/80 shadow-2xs shrink-0 bg-white"
-            />
+            <div className="w-11 h-11 rounded-[12px] overflow-hidden ring-1 ring-black/[0.08] shadow-[0_2px_8px_rgba(0,0,0,0.08)] shrink-0 bg-white">
+              <img
+                src="/logo2.png"
+                alt="MyCityUnlocked"
+                className="w-full h-full object-cover"
+              />
+            </div>
 
             <div className="min-w-0 flex-1 text-left">
-              <p className="text-[12.5px] font-bold text-brand-navy leading-tight truncate">
-                Want to download the app?
+              <p className="text-[13px] font-semibold tracking-[-0.015em] text-slate-900 leading-tight truncate">
+                MyCityUnlocked
               </p>
-              <p className="text-[11px] text-slate-500 leading-tight truncate mt-0.5">
+              <p className="text-[11px] font-normal text-slate-500 leading-tight truncate mt-0.5">
                 {isIOS
-                  ? 'Get MyCityUnlocked on the App Store'
-                  : 'Get MyCityUnlocked on Google Play'}
+                  ? 'Free — On the App Store'
+                  : 'Free — On Google Play'}
               </p>
+              <div className="flex items-center gap-1 mt-0.5">
+                <div className="flex items-center gap-[1px] text-[#FF9500]" aria-hidden="true">
+                  {[0, 1, 2, 3, 4].map((idx) => (
+                    <svg key={idx} viewBox="0 0 20 20" className="w-2.5 h-2.5 fill-current">
+                      <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+                    </svg>
+                  ))}
+                </div>
+                <span className="text-[10px] font-medium text-slate-400 truncate">
+                  Local Pros &amp; Events
+                </span>
+              </div>
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
@@ -192,9 +206,9 @@ export const MobileAppDownloadBanner: React.FC<{
                 <button
                   type="button"
                   onClick={handlePWAInstallClick}
-                  className="px-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-brand-navy text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-full bg-black/[0.06] hover:bg-black/[0.1] text-slate-800 text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer"
                 >
-                  Install Web
+                  Web App
                 </button>
               )}
               <a
@@ -202,10 +216,9 @@ export const MobileAppDownloadBanner: React.FC<{
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={handleStoreClick}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-blue hover:bg-blue-700 active:scale-[0.98] text-white text-xs font-bold shadow-sm transition-all whitespace-nowrap shrink-0"
+                className="inline-flex items-center justify-center px-4 py-1.5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] active:scale-[0.96] text-white text-[12px] font-bold tracking-[0.02em] shadow-[0_2px_8px_rgba(0,122,255,0.28)] transition-all whitespace-nowrap shrink-0"
               >
-                <Download className="w-3.5 h-3.5 shrink-0" />
-                <span>Download</span>
+                GET
               </a>
             </div>
           </div>
