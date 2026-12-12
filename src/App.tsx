@@ -5280,6 +5280,9 @@ export default function App() {
       isProgrammaticNavigationRef.current = false;
     }, 250);
 
+    // Always exit the marketplace item detail modal when navigating to any page
+    setSelectedAd(null);
+
     if (view === 'messages') {
       setShowMessagesModal(true);
       return;
@@ -7599,6 +7602,21 @@ function AdDetailModal({
   const images = ad.images && ad.images.length > 0 ? ad.images : [ad.image_url || ad.image];
   const createdAt = 'created_at' in ad ? ad.created_at : new Date().toISOString();
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const [headerOffset, setHeaderOffset] = useState<number | null>(null);
+
+  useLayoutEffect(() => {
+    const updateHeaderOffset = () => {
+      const headerEl = document.querySelector('header');
+      if (headerEl) {
+        const rect = headerEl.getBoundingClientRect();
+        setHeaderOffset(Math.max(0, Math.round(rect.bottom)));
+      }
+    };
+
+    updateHeaderOffset();
+    window.addEventListener('resize', updateHeaderOffset);
+    return () => window.removeEventListener('resize', updateHeaderOffset);
+  }, []);
 
   const sellerPhone = ad.seller_phone || ad.phone;
   const hasPhone = Boolean(sellerPhone && sellerPhone.trim().length > 0);
@@ -7697,19 +7715,16 @@ function AdDetailModal({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       ref={scrollContainerRef}
-      className="fixed inset-x-0 bottom-[80px] md:inset-0 z-50 overflow-y-auto overscroll-contain touch-pan-y" style={{ top: 'calc(60px + env(safe-area-inset-top, 0px))' }}
+      className={cn(
+        "fixed inset-x-0 bottom-[calc(76px+env(safe-area-inset-bottom,0px))] lg:bottom-0 bg-slate-950/85 overflow-y-auto overscroll-contain touch-pan-y",
+        isFullScreen || showDeleteConfirm ? "z-[110]" : "z-[25]"
+      )}
+      style={{ top: headerOffset !== null ? `${headerOffset}px` : 'calc(60px + env(safe-area-inset-top, 0px))' }}
     >
       <div 
-        className="min-h-full flex items-start justify-center p-4 py-12"
+        className="min-h-full flex items-start justify-center p-4 py-8 sm:py-12"
         onClick={onClose}
       >
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          onClick={onClose}
-          className="fixed inset-0 bg-slate-950/85 -z-10"
-        />
         <motion.div
           role="dialog"
           aria-modal="true"
@@ -8295,7 +8310,10 @@ function AdDetailModal({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               className="fixed inset-0 z-[100] bg-black/95 backdrop-blur-md flex items-center justify-center select-none"
-              onClick={() => setIsFullScreen(false)}
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsFullScreen(false);
+              }}
             >
               {/* Top Navigation & Close Bar respecting Safe Area insets on mobile */}
               <div 
@@ -8382,8 +8400,17 @@ function AdDetailModal({
 
         {/* Delete Confirmation Modal for Owner */}
         {showDeleteConfirm && (
-          <div className="fixed inset-0 z-[120] bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white rounded-3xl p-6 max-w-sm w-full space-y-4 shadow-2xl text-center">
+          <div
+            className="fixed inset-0 z-[120] bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowDeleteConfirm(false);
+            }}
+          >
+            <div
+              className="bg-white rounded-3xl p-6 max-w-sm w-full space-y-4 shadow-2xl text-center"
+              onClick={(e) => e.stopPropagation()}
+            >
               <div className="w-12 h-12 bg-rose-50 text-rose-600 rounded-2xl flex items-center justify-center mx-auto">
                 <Trash2 className="w-6 h-6" />
               </div>
@@ -24850,10 +24877,34 @@ function ProfileView({
 }) {
   const [activeSubPage, setActiveSubPage] = useState<string | null>(null);
   const [myAccountTab, setMyAccountTab] = useState<'favorites' | 'testimonies' | 'chats' | 'items'>('favorites');
+  const myAccountTabContentRef = useRef<HTMLDivElement>(null);
   const [favSubTab, setFavSubTab] = useState<'all' | 'pros' | 'events'>('all');
   const [expandedFavProId, setExpandedFavProId] = useState<string | null>(null);
   const [isUpdatingAvatar, setIsUpdatingAvatar] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
+
+  const handleSelectMyAccountTab = (tab: 'favorites' | 'testimonies' | 'chats' | 'items') => {
+    const isSwitching = tab !== myAccountTab;
+    setMyAccountTab(tab);
+
+    const scrollToTarget = () => {
+      const targetEl = myAccountTabContentRef.current;
+      if (!targetEl) return;
+      const scrollContainer = targetEl.closest('[data-profile-subpage-scroll="true"]') as HTMLElement | null;
+      if (scrollContainer) {
+        const containerRect = scrollContainer.getBoundingClientRect();
+        const targetRect = targetEl.getBoundingClientRect();
+        const nextTop = scrollContainer.scrollTop + (targetRect.top - containerRect.top) - 16;
+        scrollContainer.scrollTo({ top: Math.max(0, nextTop), behavior: 'smooth' });
+      } else {
+        targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    };
+
+    requestAnimationFrame(() => {
+      window.setTimeout(scrollToTarget, isSwitching ? 160 : 20);
+    });
+  };
   const userEmail = currentUser?.email || "";
   const isAdmin = proService.isAdmin(userEmail) || userProfile?.is_admin;
 
@@ -25807,7 +25858,7 @@ function ProfileView({
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <button 
                   type="button"
-                  onClick={() => setMyAccountTab('favorites')}
+                  onClick={() => handleSelectMyAccountTab('favorites')}
                   className={cn(
                     "p-4 bg-white border rounded-3xl text-center transition-all duration-200 cursor-pointer flex flex-col items-center justify-center gap-2 active:scale-[0.98] shadow-2xs",
                     myAccountTab === 'favorites' ? "border-rose-300/80 bg-rose-50/20 shadow-xs" : "border-slate-200/60 hover:bg-slate-50/70"
@@ -25824,7 +25875,7 @@ function ProfileView({
 
                 <button 
                   type="button"
-                  onClick={() => setMyAccountTab('items')}
+                  onClick={() => handleSelectMyAccountTab('items')}
                   className={cn(
                     "p-4 bg-white border rounded-3xl text-center transition-all duration-200 cursor-pointer flex flex-col items-center justify-center gap-2 active:scale-[0.98] shadow-2xs",
                     myAccountTab === 'items' ? "border-purple-300/80 bg-purple-50/20 shadow-xs" : "border-slate-200/60 hover:bg-slate-50/70"
@@ -25845,7 +25896,7 @@ function ProfileView({
 
                 <button 
                   type="button"
-                  onClick={() => setMyAccountTab('testimonies')}
+                  onClick={() => handleSelectMyAccountTab('testimonies')}
                   className={cn(
                     "p-4 bg-white border rounded-3xl text-center transition-all duration-200 cursor-pointer flex flex-col items-center justify-center gap-2 active:scale-[0.98] shadow-2xs",
                     myAccountTab === 'testimonies' ? "border-brand-blue/40 bg-brand-blue/[0.03] shadow-xs" : "border-slate-200/60 hover:bg-slate-50/70"
@@ -25862,7 +25913,7 @@ function ProfileView({
 
                 <button 
                   type="button"
-                  onClick={() => setMyAccountTab('chats')}
+                  onClick={() => handleSelectMyAccountTab('chats')}
                   className={cn(
                     "p-4 bg-white border rounded-3xl text-center transition-all duration-200 cursor-pointer flex flex-col items-center justify-center gap-2 active:scale-[0.98] shadow-2xs",
                     myAccountTab === 'chats' ? "border-sky-300/80 bg-sky-50/20 shadow-xs" : "border-slate-200/60 hover:bg-slate-50/70"
@@ -25897,6 +25948,7 @@ function ProfileView({
               )}
 
               {/* Tab Contents */}
+              <div ref={myAccountTabContentRef} className="scroll-mt-4">
               <AnimatePresence mode="wait">
                 {myAccountTab === 'items' && (
                   <motion.div 
@@ -25904,6 +25956,7 @@ function ProfileView({
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -10 }}
+                    transition={{ duration: 0.12, ease: 'easeOut' }}
                     className="space-y-4"
                   >
                     <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200/60 shadow-2xs space-y-5">
@@ -26242,6 +26295,7 @@ function ProfileView({
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -10 }}
+                    transition={{ duration: 0.12, ease: 'easeOut' }}
                     className="space-y-4"
                   >
                     <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200/60 shadow-2xs space-y-5">
@@ -26643,6 +26697,7 @@ function ProfileView({
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -10 }}
+                    transition={{ duration: 0.12, ease: 'easeOut' }}
                   >
                     <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200/60 shadow-2xs space-y-5">
                       <div className="flex items-center justify-between gap-3 border-b border-slate-100/80 pb-4">
@@ -26862,6 +26917,7 @@ function ProfileView({
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -10 }}
+                    transition={{ duration: 0.12, ease: 'easeOut' }}
                   >
                     <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200/60 shadow-2xs space-y-5">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100/80 pb-4">
@@ -27074,6 +27130,7 @@ function ProfileView({
                   </motion.div>
                 )}
               </AnimatePresence>
+              </div>
             </div>
           </ProfileSubPage>
         )}
@@ -27973,7 +28030,11 @@ function ProfileSubPage({ title, onBack, children, className }: { title: string,
           <div aria-hidden="true" />
         </div>
       </div>
-      <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 sm:px-6 pt-5 sm:pt-7 pb-[calc(6rem+env(safe-area-inset-bottom,0px))]">
+      <div
+        ref={scrollRef}
+        data-profile-subpage-scroll="true"
+        className="flex-1 overflow-y-auto px-4 sm:px-6 pt-5 sm:pt-7 pb-[calc(6rem+env(safe-area-inset-bottom,0px))]"
+      >
         {children}
       </div>
     </motion.div>

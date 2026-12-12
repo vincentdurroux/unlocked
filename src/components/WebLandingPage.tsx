@@ -50,6 +50,8 @@ import mockProClaraImg from '../assets/images/mock_pro_clara_portrait_1795647753
 import eventSunsetJazzImg from '../assets/images/event_sunset_jazz_1796047962169.jpg';
 import eventArtisanMarketImg from '../assets/images/event_artisan_market_1796047963258.jpg';
 import recommendLocalProImg from '../assets/images/recommend_pro_neighbors_30s_40s_1796321739637.jpg';
+import guidesEditorialBackdropImg from '../assets/images/guides_editorial_backdrop_1796992833920.jpg';
+import notificationsSunsetBackdropImg from '../assets/images/notifications_sunset_backdrop_1796992833862.jpg';
 
 const APP_STORE_URL = 'https://apps.apple.com/es/app/mycityunlocked/id6780855463?l=en-GB';
 const GOOGLE_PLAY_URL = 'https://play.google.com/store/apps/details?id=app.mycityunlocked.twa';
@@ -3395,175 +3397,199 @@ export function WebLandingPage({
                 });
 
                 return (
-                  <div className="relative mx-auto max-w-[600px] py-2">
-                    {/* Back / Upper-Left Floating Article Modal */}
-                    <motion.button
-                      type="button"
-                      initial={{ opacity: 0, y: 34, scale: 0.97 }}
-                      whileInView={{ opacity: 1, y: 0, scale: 1 }}
-                      viewport={{ once: true, amount: 0.22 }}
-                      transition={{ duration: 0.72, ease: APPLE_EASE }}
-                      onClick={() =>
-                        onNavigate(
-                          'guides',
-                          secondary && !String(secondary.id).startsWith('g-')
-                            ? { guideId: secondary.id }
-                            : undefined
-                        )
-                      }
-                      className="relative z-10 mr-auto block w-[308px] sm:w-[376px] rounded-[26px] bg-white border border-slate-200/90 shadow-[0_18px_45px_rgba(10,15,44,0.12)] overflow-hidden text-left hover:-translate-y-0.5 transition-transform cursor-pointer group"
+                  <motion.div
+                    initial={{ opacity: 0, y: 18, scale: 0.985 }}
+                    whileInView={{ opacity: 1, y: 0, scale: 1 }}
+                    viewport={{ once: true, amount: 0.18 }}
+                    transition={{ duration: 0.65, ease: APPLE_EASE }}
+                    className="relative mx-auto max-w-[610px] rounded-[30px] overflow-hidden border border-emerald-200/75 bg-gradient-to-br from-emerald-50/85 via-[#F7FAF8] to-stone-50 p-4 sm:p-7 lg:p-8 shadow-[0_22px_55px_rgba(10,15,44,0.08)]"
+                  >
+                    {/* Integrated sunlit Mediterranean terrace & notebook backdrop */}
+                    <div
+                      className="absolute inset-0 pointer-events-none select-none overflow-hidden"
+                      aria-hidden="true"
                     >
-                      <div className="relative h-32 sm:h-36 w-full bg-brand-navy overflow-hidden">
-                        <img
-                          src={secondary?.imageUrl || heroCityImg}
-                          alt={secondary?.title || FALLBACK_GUIDES[1].title}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-black/10" />
+                      <img
+                        src={guidesEditorialBackdropImg}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        draggable={false}
+                        className="w-full h-full object-cover object-[center_58%]"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-br from-white/45 via-emerald-50/20 to-slate-950/15" />
+                      <div className="absolute inset-0 ring-1 ring-inset ring-white/55 rounded-[30px]" />
+                    </div>
 
-                        <div className="absolute top-3 right-3 flex items-center gap-1.5">
-                          <span className="w-6.5 h-6.5 rounded-full bg-white/15 backdrop-blur-xs text-white flex items-center justify-center">
-                            <Share2 className="w-3 h-3" />
-                          </span>
-                          <span className="w-6.5 h-6.5 rounded-full bg-white/15 backdrop-blur-xs text-white flex items-center justify-center">
-                            <X className="w-3 h-3" />
-                          </span>
+                    <div className="relative z-10">
+                      {/* Back / Upper-Left Floating Article Modal */}
+                      <motion.button
+                        type="button"
+                        initial={{ opacity: 0, y: 34, scale: 0.97 }}
+                        whileInView={{ opacity: 1, y: 0, scale: 1 }}
+                        viewport={{ once: true, amount: 0.22 }}
+                        transition={{ duration: 0.72, ease: APPLE_EASE }}
+                        onClick={() =>
+                          onNavigate(
+                            'guides',
+                            secondary && !String(secondary.id).startsWith('g-')
+                              ? { guideId: secondary.id }
+                              : undefined
+                          )
+                        }
+                        className="relative z-10 mr-auto block w-[280px] sm:w-[348px] rounded-[24px] bg-white/98 backdrop-blur-md border border-white/90 shadow-[0_18px_45px_rgba(10,15,44,0.16)] overflow-hidden text-left hover:-translate-y-0.5 transition-transform cursor-pointer group"
+                      >
+                        <div className="relative h-30 sm:h-34 w-full bg-brand-navy overflow-hidden">
+                          <img
+                            src={secondary?.imageUrl || heroCityImg}
+                            alt={secondary?.title || FALLBACK_GUIDES[1].title}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-black/10" />
+
+                          <div className="absolute top-3 right-3 flex items-center gap-1.5">
+                            <span className="w-6.5 h-6.5 rounded-full bg-white/15 backdrop-blur-xs text-white flex items-center justify-center">
+                              <Share2 className="w-3 h-3" />
+                            </span>
+                            <span className="w-6.5 h-6.5 rounded-full bg-white/15 backdrop-blur-xs text-white flex items-center justify-center">
+                              <X className="w-3 h-3" />
+                            </span>
+                          </div>
+
+                          <div className="absolute bottom-3.5 left-4 right-4">
+                            <span className="inline-block px-2.5 py-0.5 bg-brand-yellow text-slate-950 text-[8px] font-black uppercase tracking-widest rounded-full mb-1.5">
+                              {secondary?.categoryTitle || secondary?.category || 'Healthcare'}
+                            </span>
+                            <p className="text-[13.5px] sm:text-[15px] font-black text-white font-display leading-tight line-clamp-2">
+                              {secondary?.title || FALLBACK_GUIDES[1].title}
+                            </p>
+                          </div>
                         </div>
 
-                        <div className="absolute bottom-3.5 left-4 right-4">
-                          <span className="inline-block px-2.5 py-0.5 bg-brand-yellow text-slate-950 text-[8px] font-black uppercase tracking-widest rounded-full mb-1.5">
-                            {secondary?.categoryTitle || secondary?.category || 'Healthcare'}
-                          </span>
-                          <p className="text-[14px] sm:text-[15.5px] font-black text-white font-display leading-tight line-clamp-2">
-                            {secondary?.title || FALLBACK_GUIDES[1].title}
-                          </p>
+                        <div className="p-4 sm:p-5 space-y-2.5">
+                          <div className="pb-2 border-b border-slate-100 space-y-1">
+                            <p className="text-[10.5px] text-slate-600 italic leading-snug line-clamp-2">
+                              {secondary?.excerpt ||
+                                'A clear overview of public health registration, private plans, and English-speaking clinics.'}
+                            </p>
+                            <p className="text-[8.5px] text-brand-blue font-bold uppercase tracking-wider">
+                              by {secondary?.author?.name || 'MyCityUnlocked'}
+                            </p>
+                          </div>
+
+                          {/* Article Content Snippet */}
+                          <div className="space-y-1.5">
+                            <p className="text-[11px] font-bold text-brand-navy font-display leading-snug line-clamp-1">
+                              {secondaryPreview.heading}
+                            </p>
+                            <p className="text-[10px] text-slate-600 leading-relaxed line-clamp-3">
+                              {secondaryPreview.body}
+                            </p>
+                          </div>
+
+                          <div className="space-y-1.5 text-[10px] text-slate-700 font-medium">
+                            {secondaryPreview.bullets.map((bullet, idx) => (
+                              <div key={idx} className="flex items-center gap-1.5">
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                <span className="truncate">{bullet}</span>
+                              </div>
+                            ))}
+                          </div>
+
+                          <div className="pt-0.5 flex items-center justify-end text-[9.5px] font-semibold">
+                            <span className="text-emerald-600 inline-flex items-center gap-0.5 group-hover:translate-x-0.5 transition-transform">
+                              <span>Read guide</span>
+                              <ArrowRight className="w-3 h-3" />
+                            </span>
+                          </div>
                         </div>
-                      </div>
+                      </motion.button>
 
-                      <div className="p-4 sm:p-5 space-y-3">
-                        <div className="pb-2.5 border-b border-slate-100 space-y-1">
-                          <p className="text-[10.5px] text-slate-600 italic leading-snug line-clamp-2">
-                            {secondary?.excerpt ||
-                              'A clear overview of public health registration, private plans, and English-speaking clinics.'}
-                          </p>
-                          <p className="text-[8.5px] text-brand-blue font-bold uppercase tracking-wider">
-                            by {secondary?.author?.name || 'MyCityUnlocked'}
-                          </p>
-                        </div>
+                      {/* Front / Lower-Right Slightly Overlapping Article Modal */}
+                      <motion.button
+                        type="button"
+                        initial={{ opacity: 0, y: 48, scale: 0.96 }}
+                        whileInView={{ opacity: 1, y: 0, scale: 1 }}
+                        viewport={{ once: true, amount: 0.2 }}
+                        transition={{ duration: 0.78, delay: 0.18, ease: APPLE_EASE }}
+                        onClick={() =>
+                          onNavigate(
+                            'guides',
+                            featured && !String(featured.id).startsWith('g-')
+                              ? { guideId: featured.id }
+                              : undefined
+                          )
+                        }
+                        className="relative z-20 -mt-12 sm:-mt-24 ml-auto block w-[288px] sm:w-[362px] rounded-[24px] bg-white/98 backdrop-blur-md border border-emerald-200/90 shadow-[0_26px_65px_rgba(10,15,44,0.24)] overflow-hidden text-left hover:-translate-y-0.5 transition-transform cursor-pointer group"
+                      >
+                        <div className="relative h-30 sm:h-34 w-full bg-brand-navy overflow-hidden">
+                          <img
+                            src={featured?.imageUrl || cityGuideImg}
+                            alt={featured?.title || FALLBACK_GUIDES[0].title}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-black/10" />
 
-                        {/* Article Content Snippet */}
-                        <div className="space-y-1.5">
-                          <p className="text-[11px] font-bold text-brand-navy font-display leading-snug line-clamp-1">
-                            {secondaryPreview.heading}
-                          </p>
-                          <p className="text-[10px] text-slate-600 leading-relaxed line-clamp-3">
-                            {secondaryPreview.body}
-                          </p>
-                        </div>
+                          <div className="absolute top-3 right-3 flex items-center gap-1.5">
+                            <span className="w-6.5 h-6.5 rounded-full bg-white/15 backdrop-blur-xs text-white flex items-center justify-center">
+                              <Share2 className="w-3 h-3" />
+                            </span>
+                            <span className="w-6.5 h-6.5 rounded-full bg-white/15 backdrop-blur-xs text-white flex items-center justify-center">
+                              <X className="w-3 h-3" />
+                            </span>
+                          </div>
 
-                        <div className="space-y-1.5 text-[10px] text-slate-700 font-medium">
-                          {secondaryPreview.bullets.map((bullet, idx) => (
-                            <div key={idx} className="flex items-center gap-1.5">
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                              <span className="truncate">{bullet}</span>
-                            </div>
-                          ))}
-                        </div>
-
-                        <div className="pt-1 flex items-center justify-end text-[9.5px] font-semibold">
-                          <span className="text-emerald-600 inline-flex items-center gap-0.5 group-hover:translate-x-0.5 transition-transform">
-                            <span>Read guide</span>
-                            <ArrowRight className="w-3 h-3" />
-                          </span>
-                        </div>
-                      </div>
-                    </motion.button>
-
-                    {/* Front / Lower-Right Slightly Overlapping Article Modal */}
-                    <motion.button
-                      type="button"
-                      initial={{ opacity: 0, y: 48, scale: 0.96 }}
-                      whileInView={{ opacity: 1, y: 0, scale: 1 }}
-                      viewport={{ once: true, amount: 0.2 }}
-                      transition={{ duration: 0.78, delay: 0.18, ease: APPLE_EASE }}
-                      onClick={() =>
-                        onNavigate(
-                          'guides',
-                          featured && !String(featured.id).startsWith('g-')
-                            ? { guideId: featured.id }
-                            : undefined
-                        )
-                      }
-                      className="relative z-20 -mt-16 sm:-mt-28 ml-auto block w-[316px] sm:w-[392px] rounded-[26px] bg-white border border-emerald-200/90 shadow-[0_26px_65px_rgba(10,15,44,0.20)] overflow-hidden text-left hover:-translate-y-0.5 transition-transform cursor-pointer group"
-                    >
-                      <div className="relative h-32 sm:h-36 w-full bg-brand-navy overflow-hidden">
-                        <img
-                          src={featured?.imageUrl || cityGuideImg}
-                          alt={featured?.title || FALLBACK_GUIDES[0].title}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-black/10" />
-
-                        <div className="absolute top-3 right-3 flex items-center gap-1.5">
-                          <span className="w-6.5 h-6.5 rounded-full bg-white/15 backdrop-blur-xs text-white flex items-center justify-center">
-                            <Share2 className="w-3 h-3" />
-                          </span>
-                          <span className="w-6.5 h-6.5 rounded-full bg-white/15 backdrop-blur-xs text-white flex items-center justify-center">
-                            <X className="w-3 h-3" />
-                          </span>
-                        </div>
-
-                        <div className="absolute bottom-3.5 left-4 right-4">
-                          <span className="inline-block px-2.5 py-0.5 bg-brand-yellow text-slate-950 text-[8px] font-black uppercase tracking-widest rounded-full mb-1.5">
-                            {featured?.categoryTitle || featured?.category || 'Paperwork'}
-                          </span>
-                          <p className="text-[14px] sm:text-[15.5px] font-black text-white font-display leading-tight line-clamp-2">
-                            {featured?.title || FALLBACK_GUIDES[0].title}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="p-4 sm:p-5 space-y-3">
-                        <div className="pb-2.5 border-b border-slate-100 space-y-1">
-                          <p className="text-[10.5px] text-slate-600 italic leading-snug line-clamp-2">
-                            {featured?.excerpt ||
-                              'Everything you need to register smoothly during your first 30 days in your new city.'}
-                          </p>
-                          <p className="text-[8.5px] text-brand-blue font-bold uppercase tracking-wider">
-                            by {featured?.author?.name || 'MyCityUnlocked'}
-                          </p>
+                          <div className="absolute bottom-3.5 left-4 right-4">
+                            <span className="inline-block px-2.5 py-0.5 bg-brand-yellow text-slate-950 text-[8px] font-black uppercase tracking-widest rounded-full mb-1.5">
+                              {featured?.categoryTitle || featured?.category || 'Paperwork'}
+                            </span>
+                            <p className="text-[13.5px] sm:text-[15px] font-black text-white font-display leading-tight line-clamp-2">
+                              {featured?.title || FALLBACK_GUIDES[0].title}
+                            </p>
+                          </div>
                         </div>
 
-                        {/* Article Content Snippet */}
-                        <div className="space-y-1.5">
-                          <p className="text-[11px] font-bold text-brand-navy font-display leading-snug line-clamp-1">
-                            {featuredPreview.heading}
-                          </p>
-                          <p className="text-[10px] text-slate-600 leading-relaxed line-clamp-3">
-                            {featuredPreview.body}
-                          </p>
-                        </div>
+                        <div className="p-4 sm:p-5 space-y-2.5">
+                          <div className="pb-2 border-b border-slate-100 space-y-1">
+                            <p className="text-[10.5px] text-slate-600 italic leading-snug line-clamp-2">
+                              {featured?.excerpt ||
+                                'Everything you need to register smoothly during your first 30 days in your new city.'}
+                            </p>
+                            <p className="text-[8.5px] text-brand-blue font-bold uppercase tracking-wider">
+                              by {featured?.author?.name || 'MyCityUnlocked'}
+                            </p>
+                          </div>
 
-                        <div className="space-y-1.5 text-[10px] text-slate-700 font-medium">
-                          {featuredPreview.bullets.map((bullet, idx) => (
-                            <div key={idx} className="flex items-center gap-1.5">
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                              <span className="truncate">{bullet}</span>
-                            </div>
-                          ))}
-                        </div>
+                          {/* Article Content Snippet */}
+                          <div className="space-y-1.5">
+                            <p className="text-[11px] font-bold text-brand-navy font-display leading-snug line-clamp-1">
+                              {featuredPreview.heading}
+                            </p>
+                            <p className="text-[10px] text-slate-600 leading-relaxed line-clamp-3">
+                              {featuredPreview.body}
+                            </p>
+                          </div>
 
-                        <div className="pt-1 flex items-center justify-end text-[9.5px] font-semibold">
-                          <span className="text-emerald-600 inline-flex items-center gap-0.5 group-hover:translate-x-0.5 transition-transform">
-                            <span>Read guide</span>
-                            <ArrowRight className="w-3 h-3" />
-                          </span>
+                          <div className="space-y-1.5 text-[10px] text-slate-700 font-medium">
+                            {featuredPreview.bullets.map((bullet, idx) => (
+                              <div key={idx} className="flex items-center gap-1.5">
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                <span className="truncate">{bullet}</span>
+                              </div>
+                            ))}
+                          </div>
+
+                          <div className="pt-0.5 flex items-center justify-end text-[9.5px] font-semibold">
+                            <span className="text-emerald-600 inline-flex items-center gap-0.5 group-hover:translate-x-0.5 transition-transform">
+                              <span>Read guide</span>
+                              <ArrowRight className="w-3 h-3" />
+                            </span>
+                          </div>
                         </div>
-                      </div>
-                    </motion.button>
-                  </div>
+                      </motion.button>
+                    </div>
+                  </motion.div>
                 );
               })()}
             </div>
@@ -3661,82 +3687,106 @@ export function WebLandingPage({
             </div>
 
             <div className="lg:col-span-7">
-              <div className="mx-auto max-w-[540px] space-y-4">
-                {[
-                  {
-                    id: 'notif-event',
-                    category: 'Events',
-                    time: 'Just now',
-                    title: 'This Friday: International Rooftop Aperitivo',
-                    body: 'Meet fellow internationals at 19:30 at Old Town Terrace. Tap to see the full weekend lineup.',
-                    accentBorder: 'border-orange-200/80',
-                    accentText: 'text-orange-600',
-                    offsetClass: 'sm:mr-auto',
-                    icon: Calendar,
-                  },
-                  {
-                    id: 'notif-pro',
-                    category: 'New Pro Added',
-                    time: 'Yesterday',
-                    title: 'Dr. Clara Moreau just joined Find Pros',
-                    body: 'English & French-speaking family dentist in City Center — newly recommended by the community.',
-                    accentBorder: 'border-blue-200/80',
-                    accentText: 'text-brand-blue',
-                    offsetClass: 'sm:ml-auto',
-                    icon: UserPlus,
-                  },
-                ].map((notif, idx) => {
-                  const CategoryIcon = notif.icon;
-                  return (
-                    <motion.div
-                      key={notif.id}
-                      initial={{ opacity: 0, y: 28, scale: 0.97 }}
-                      whileInView={{ opacity: 1, y: 0, scale: 1 }}
-                      viewport={{ once: true, amount: 0.3 }}
-                      transition={{ duration: 0.68, delay: idx * 0.18, ease: APPLE_EASE }}
-                      className={`w-full sm:max-w-[468px] text-left rounded-[22px] bg-white border ${notif.accentBorder} p-4 sm:p-5 shadow-[0_14px_38px_rgba(10,15,44,0.08)] ${notif.offsetClass}`}
-                    >
-                      <div className="flex items-start gap-3.5">
-                        {/* iOS-style App Icon Squircle */}
-                        <div className="w-11 h-11 rounded-[13px] bg-white border border-slate-200/90 shadow-2xs p-1.5 flex items-center justify-center shrink-0 mt-0.5">
-                          <img
-                            src="/logo2.png"
-                            alt="MyCityUnlocked"
-                            className="w-full h-full object-contain"
-                            referrerPolicy="no-referrer"
-                          />
-                        </div>
+              <motion.div
+                initial={{ opacity: 0, y: 18, scale: 0.985 }}
+                whileInView={{ opacity: 1, y: 0, scale: 1 }}
+                viewport={{ once: true, amount: 0.2 }}
+                transition={{ duration: 0.65, ease: APPLE_EASE }}
+                className="relative mx-auto max-w-[590px] rounded-[30px] overflow-hidden border border-amber-200/75 bg-gradient-to-br from-amber-50/90 via-orange-50/50 to-sky-100/80 p-5 sm:p-8 lg:p-10 shadow-[0_24px_60px_rgba(10,15,44,0.10)]"
+              >
+                {/* Golden-hour Valencia rooftop sunset backdrop */}
+                <div
+                  className="absolute inset-0 pointer-events-none select-none overflow-hidden"
+                  aria-hidden="true"
+                >
+                  <img
+                    src={notificationsSunsetBackdropImg}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    draggable={false}
+                    className="w-full h-full object-cover object-center"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-b from-slate-950/15 via-amber-950/10 to-slate-950/35" />
+                  <div className="absolute inset-0 ring-1 ring-inset ring-white/45 rounded-[30px]" />
+                </div>
 
-                        <div className="flex-1 min-w-0 space-y-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <span className="text-[11px] font-bold text-brand-navy tracking-tight truncate">
-                                MyCityUnlocked
-                              </span>
-                              <span className="text-slate-300" aria-hidden="true">·</span>
-                              <span className={`inline-flex items-center gap-1 text-[10.5px] font-bold ${notif.accentText} whitespace-nowrap`}>
-                                <CategoryIcon className="w-3 h-3 shrink-0" />
-                                <span>{notif.category}</span>
-                              </span>
-                            </div>
-                            <span className="text-[11px] font-medium text-slate-400 whitespace-nowrap shrink-0 tabular-nums">
-                              {notif.time}
-                            </span>
+                <div className="relative z-10 py-3 sm:py-6 space-y-4 sm:space-y-5">
+                  {[
+                    {
+                      id: 'notif-event',
+                      category: 'Events',
+                      time: 'Just now',
+                      title: 'This Friday: International Rooftop Aperitivo',
+                      body: 'Meet fellow internationals at 19:30 at Old Town Terrace. Tap to see the full weekend lineup.',
+                      accentBorder: 'border-white/85',
+                      accentText: 'text-orange-600',
+                      offsetClass: 'sm:mr-auto',
+                      icon: Calendar,
+                    },
+                    {
+                      id: 'notif-pro',
+                      category: 'New Pro Added',
+                      time: 'Yesterday',
+                      title: 'Dr. Clara Moreau just joined Find Pros',
+                      body: 'English & French-speaking family dentist in City Center — newly recommended by the community.',
+                      accentBorder: 'border-white/85',
+                      accentText: 'text-brand-blue',
+                      offsetClass: 'sm:ml-auto',
+                      icon: UserPlus,
+                    },
+                  ].map((notif, idx) => {
+                    const CategoryIcon = notif.icon;
+                    return (
+                      <motion.div
+                        key={notif.id}
+                        initial={{ opacity: 0, y: 28, scale: 0.97 }}
+                        whileInView={{ opacity: 1, y: 0, scale: 1 }}
+                        viewport={{ once: true, amount: 0.3 }}
+                        transition={{ duration: 0.68, delay: idx * 0.18, ease: APPLE_EASE }}
+                        className={`w-full sm:max-w-[454px] text-left rounded-[22px] bg-white/92 backdrop-blur-xl border ${notif.accentBorder} p-4 sm:p-5 shadow-[0_20px_48px_rgba(10,15,44,0.18)] ${notif.offsetClass}`}
+                      >
+                        <div className="flex items-start gap-3.5">
+                          {/* iOS-style App Icon Squircle */}
+                          <div className="w-11 h-11 rounded-[13px] bg-white border border-slate-200/90 shadow-2xs p-1.5 flex items-center justify-center shrink-0 mt-0.5">
+                            <img
+                              src="/logo2.png"
+                              alt="MyCityUnlocked"
+                              className="w-full h-full object-contain"
+                              referrerPolicy="no-referrer"
+                            />
                           </div>
 
-                          <p className="text-[14px] sm:text-[15px] font-bold font-display text-brand-navy leading-snug">
-                            {notif.title}
-                          </p>
+                          <div className="flex-1 min-w-0 space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="text-[11px] font-bold text-brand-navy tracking-tight truncate">
+                                  MyCityUnlocked
+                                </span>
+                                <span className="text-slate-300" aria-hidden="true">·</span>
+                                <span className={`inline-flex items-center gap-1 text-[10.5px] font-bold ${notif.accentText} whitespace-nowrap`}>
+                                  <CategoryIcon className="w-3 h-3 shrink-0" />
+                                  <span>{notif.category}</span>
+                                </span>
+                              </div>
+                              <span className="text-[11px] font-medium text-slate-400 whitespace-nowrap shrink-0 tabular-nums">
+                                {notif.time}
+                              </span>
+                            </div>
 
-                          <p className="text-[12.5px] sm:text-[13px] text-slate-500 leading-relaxed line-clamp-2">
-                            {notif.body}
-                          </p>
+                            <p className="text-[14px] sm:text-[15px] font-bold font-display text-brand-navy leading-snug">
+                              {notif.title}
+                            </p>
+
+                            <p className="text-[12.5px] sm:text-[13px] text-slate-600 leading-relaxed line-clamp-2">
+                              {notif.body}
+                            </p>
+                          </div>
                         </div>
-                      </div>
-                    </motion.div>
-                  );
-                })}
-              </div>
+                      </motion.div>
+                    );
+                  })}
+                </div>
+              </motion.div>
             </div>
           </div>
         </div>
