@@ -5,6 +5,8 @@ import { oneSignalService } from '../services/oneSignalService';
 
 const APP_STORE_URL = 'https://apps.apple.com/es/app/mycityunlocked/id6780855463?l=en-GB';
 const GOOGLE_PLAY_URL = 'https://play.google.com/store/apps/details?id=app.mycityunlocked.twa';
+const ANDROID_PACKAGE_ID = 'app.mycityunlocked.twa';
+const PRODUCTION_HOST = 'mycityunlocked.app';
 const DISMISS_STORAGE_KEY = 'mcu_mobile_app_banner_dismissed_at';
 const DISMISS_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
@@ -13,10 +15,40 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
+interface RelatedApplication {
+  platform?: string;
+  url?: string;
+  id?: string;
+  version?: string;
+}
+
+const isIOSSafariBrowser = (ua: string): boolean => {
+  const isThirdPartyOrInApp =
+    /CriOS|FxiOS|EdgiOS|OPiOS|DuckDuckGo|Brave|GSA|FBAN|FBAV|Instagram|Line\/|LinkedInApp|MicroMessenger|Twitter|WhatsApp|Snapchat|TikTok/i.test(
+      ua
+    );
+  return /Safari\//i.test(ua) && /Version\//i.test(ua) && !isThirdPartyOrInApp;
+};
+
+const buildAndroidOpenAppUrl = (installedKind: 'play' | 'webapp'): string => {
+  const pathAndQuery =
+    typeof window !== 'undefined'
+      ? `${window.location.pathname || '/'}${window.location.search || ''}${window.location.hash || ''}`
+      : '/';
+
+  if (installedKind === 'play') {
+    const fallback = encodeURIComponent(GOOGLE_PLAY_URL);
+    return `intent://${PRODUCTION_HOST}${pathAndQuery}#Intent;scheme=https;package=${ANDROID_PACKAGE_ID};S.browser_fallback_url=${fallback};end`;
+  }
+
+  return `https://${PRODUCTION_HOST}${pathAndQuery}`;
+};
+
 export const MobileAppDownloadBanner: React.FC<{
   onVisibilityChange?: (visible: boolean) => void;
 }> = ({ onVisibilityChange }) => {
   const [platform, setPlatform] = useState<'ios' | 'android' | null>(null);
+  const [installedKind, setInstalledKind] = useState<'play' | 'webapp' | null>(null);
   const [isVisible, setIsVisible] = useState(false);
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
@@ -55,18 +87,13 @@ export const MobileAppDownloadBanner: React.FC<{
           return;
         }
 
-        // Check Android getInstalledRelatedApps API if supported by the browser
-        const navAny = window.navigator as any;
-        if (typeof navAny.getInstalledRelatedApps === 'function') {
-          try {
-            const relatedApps = await navAny.getInstalledRelatedApps();
-            if (Array.isArray(relatedApps) && relatedApps.length > 0) {
-              if (!cancelled) setIsVisible(false);
-              return;
-            }
-          } catch (_) {
-            // Ignore unsupported or cross-origin checks
-          }
+        // On iOS Safari, Apple's native Smart App Banner (<meta name="apple-itunes-app">)
+        // automatically detects whether the app is installed and toggles between GET and OPEN.
+        // Skip our custom HTML banner on iOS Safari to avoid showing two stacked banners.
+        const ua = window.navigator?.userAgent || '';
+        if (device.isIOS && isIOSSafariBrowser(ua)) {
+          if (!cancelled) setIsVisible(false);
+          return;
         }
 
         // Respect user dismissal cooldown
@@ -81,8 +108,28 @@ export const MobileAppDownloadBanner: React.FC<{
           }
         } catch (_) {}
 
+        // On Android Chrome, detect if MyCityUnlocked (Google Play TWA or Web App) is already installed
+        let detectedInstall: 'play' | 'webapp' | null = null;
+        const navAny = window.navigator as Navigator & {
+          getInstalledRelatedApps?: () => Promise<RelatedApplication[]>;
+        };
+        if (device.isAndroid && typeof navAny.getInstalledRelatedApps === 'function') {
+          try {
+            const relatedApps = await navAny.getInstalledRelatedApps();
+            if (Array.isArray(relatedApps) && relatedApps.length > 0) {
+              const hasPlayApp = relatedApps.some(
+                (app) => app?.platform === 'play' || app?.id === ANDROID_PACKAGE_ID
+              );
+              detectedInstall = hasPlayApp ? 'play' : 'webapp';
+            }
+          } catch (_) {
+            // Ignore unsupported or cross-origin checks
+          }
+        }
+
         if (!cancelled) {
           setPlatform(device.isIOS ? 'ios' : 'android');
+          setInstalledKind(detectedInstall);
           setIsVisible(true);
         }
       } catch {
@@ -99,10 +146,7 @@ export const MobileAppDownloadBanner: React.FC<{
 
     const handleAppInstalled = () => {
       setDeferredPrompt(null);
-      setIsVisible(false);
-      try {
-        localStorage.setItem(DISMISS_STORAGE_KEY, String(Date.now()));
-      } catch (_) {}
+      setInstalledKind('webapp');
     };
 
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
@@ -126,10 +170,12 @@ export const MobileAppDownloadBanner: React.FC<{
     } catch (_) {}
   };
 
-  const handleStoreClick = () => {
-    try {
-      localStorage.setItem(DISMISS_STORAGE_KEY, String(Date.now()));
-    } catch (_) {}
+  const handleActionClick = () => {
+    if (!installedKind) {
+      try {
+        localStorage.setItem(DISMISS_STORAGE_KEY, String(Date.now()));
+      } catch (_) {}
+    }
   };
 
   const handlePWAInstallClick = async () => {
@@ -138,14 +184,25 @@ export const MobileAppDownloadBanner: React.FC<{
       await deferredPrompt.prompt();
       const { outcome } = await deferredPrompt.userChoice;
       if (outcome === 'accepted') {
-        setIsVisible(false);
+        setInstalledKind('webapp');
         setDeferredPrompt(null);
       }
     } catch (_) {}
   };
 
   const isIOS = platform === 'ios';
-  const storeUrl = isIOS ? APP_STORE_URL : GOOGLE_PLAY_URL;
+  const isInstalledOnDevice = !isIOS && installedKind !== null;
+  const actionHref = isInstalledOnDevice
+    ? buildAndroidOpenAppUrl(installedKind)
+    : isIOS
+      ? APP_STORE_URL
+      : GOOGLE_PLAY_URL;
+  const actionLabel = isInstalledOnDevice ? 'OPEN' : 'GET';
+  const subtitleText = isInstalledOnDevice
+    ? 'Open in the MyCityUnlocked app'
+    : isIOS
+      ? 'Free — On the App Store'
+      : 'Free — On Google Play';
 
   return (
     <AnimatePresence>
@@ -158,13 +215,13 @@ export const MobileAppDownloadBanner: React.FC<{
           style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 7px)' }}
           className="w-full bg-[#F8F8FA]/88 backdrop-blur-2xl backdrop-saturate-150 border-b border-black/[0.08] px-2.5 sm:px-4 pb-2.5 shadow-[0_4px_18px_rgba(10,15,44,0.06)] shrink-0 z-40"
           role="region"
-          aria-label="Download MyCityUnlocked App"
+          aria-label={isInstalledOnDevice ? 'Open MyCityUnlocked App' : 'Download MyCityUnlocked App'}
         >
           <div className="max-w-3xl mx-auto flex items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={handleDismiss}
-              aria-label="Dismiss app download banner"
+              aria-label="Dismiss app banner"
               className="w-6 h-6 rounded-full flex items-center justify-center text-slate-400/90 hover:text-slate-700 hover:bg-black/[0.05] transition-colors shrink-0 cursor-pointer"
             >
               <X className="w-3.5 h-3.5 stroke-[2.25]" />
@@ -183,9 +240,7 @@ export const MobileAppDownloadBanner: React.FC<{
                 MyCityUnlocked
               </p>
               <p className="text-[11px] font-normal text-slate-500 leading-tight truncate mt-0.5">
-                {isIOS
-                  ? 'Free — On the App Store'
-                  : 'Free — On Google Play'}
+                {subtitleText}
               </p>
               <div className="flex items-center gap-1 mt-0.5">
                 <div className="flex items-center gap-[1px] text-[#FF9500]" aria-hidden="true">
@@ -202,7 +257,7 @@ export const MobileAppDownloadBanner: React.FC<{
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
-              {!isIOS && deferredPrompt && (
+              {!isIOS && !isInstalledOnDevice && deferredPrompt && (
                 <button
                   type="button"
                   onClick={handlePWAInstallClick}
@@ -212,13 +267,13 @@ export const MobileAppDownloadBanner: React.FC<{
                 </button>
               )}
               <a
-                href={storeUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={handleStoreClick}
+                href={actionHref}
+                target={isInstalledOnDevice ? '_self' : '_blank'}
+                rel={isInstalledOnDevice ? undefined : 'noopener noreferrer'}
+                onClick={handleActionClick}
                 className="inline-flex items-center justify-center px-4 py-1.5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] active:scale-[0.96] text-white text-[12px] font-bold tracking-[0.02em] shadow-[0_2px_8px_rgba(0,122,255,0.28)] transition-all whitespace-nowrap shrink-0"
               >
-                GET
+                {actionLabel}
               </a>
             </div>
           </div>

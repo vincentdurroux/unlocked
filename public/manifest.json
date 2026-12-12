@@ -12,6 +12,18 @@
   "launch_handler": {
     "client_mode": "navigate-existing"
   },
+  "related_applications": [
+    {
+      "platform": "play",
+      "url": "https://play.google.com/store/apps/details?id=app.mycityunlocked.twa",
+      "id": "app.mycityunlocked.twa"
+    },
+    {
+      "platform": "webapp",
+      "url": "https://mycityunlocked.app/manifest.json"
+    }
+  ],
+  "prefer_related_applications": false,
   "icons": [
     {
       "src": "/logo2.png",
