@@ -7,7 +7,7 @@ const APP_STORE_URL = 'https://apps.apple.com/es/app/mycityunlocked/id6780855463
 const GOOGLE_PLAY_URL = 'https://play.google.com/store/apps/details?id=app.mycityunlocked.twa';
 const ANDROID_PACKAGE_ID = 'app.mycityunlocked.twa';
 const PRODUCTION_HOST = 'mycityunlocked.app';
-const DISMISS_STORAGE_KEY = 'mcu_mobile_app_banner_dismissed_at';
+const DISMISS_STORAGE_KEY = 'mcu_mobile_app_banner_dismissed_v2';
 const DISMISS_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 interface BeforeInstallPromptEvent extends Event {
@@ -21,14 +21,6 @@ interface RelatedApplication {
   id?: string;
   version?: string;
 }
-
-const isIOSSafariBrowser = (ua: string): boolean => {
-  const isThirdPartyOrInApp =
-    /CriOS|FxiOS|EdgiOS|OPiOS|DuckDuckGo|Brave|GSA|FBAN|FBAV|Instagram|Line\/|LinkedInApp|MicroMessenger|Twitter|WhatsApp|Snapchat|TikTok/i.test(
-      ua
-    );
-  return /Safari\//i.test(ua) && /Version\//i.test(ua) && !isThirdPartyOrInApp;
-};
 
 const buildAndroidOpenAppUrl = (installedKind: 'play' | 'webapp'): string => {
   const pathAndQuery =
@@ -83,15 +75,6 @@ export const MobileAppDownloadBanner: React.FC<{
           isFullscreen ||
           nativeFlag
         ) {
-          if (!cancelled) setIsVisible(false);
-          return;
-        }
-
-        // On iOS Safari, Apple's native Smart App Banner (<meta name="apple-itunes-app">)
-        // automatically detects whether the app is installed and toggles between GET and OPEN.
-        // Skip our custom HTML banner on iOS Safari to avoid showing two stacked banners.
-        const ua = window.navigator?.userAgent || '';
-        if (device.isIOS && isIOSSafariBrowser(ua)) {
           if (!cancelled) setIsVisible(false);
           return;
         }
@@ -171,11 +154,7 @@ export const MobileAppDownloadBanner: React.FC<{
   };
 
   const handleActionClick = () => {
-    if (!installedKind) {
-      try {
-        localStorage.setItem(DISMISS_STORAGE_KEY, String(Date.now()));
-      } catch (_) {}
-    }
+    // Keep banner available unless the user explicitly closes it with the X button
   };
 
   const handlePWAInstallClick = async () => {
@@ -198,70 +177,70 @@ export const MobileAppDownloadBanner: React.FC<{
       ? APP_STORE_URL
       : GOOGLE_PLAY_URL;
   const actionLabel = isInstalledOnDevice ? 'OPEN' : 'GET';
-  const subtitleText = isInstalledOnDevice
-    ? 'Open in the MyCityUnlocked app'
+  const storeCaption = isInstalledOnDevice
+    ? 'Installed — Open in app'
     : isIOS
-      ? 'Free — On the App Store'
-      : 'Free — On Google Play';
+      ? 'FREE — On the App Store'
+      : 'FREE — On Google Play';
 
   return (
     <AnimatePresence>
       {isVisible && platform && (
         <motion.div
-          initial={{ y: -64, opacity: 0 }}
+          initial={{ y: -56, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
-          exit={{ y: -64, opacity: 0 }}
-          transition={{ type: 'spring', stiffness: 400, damping: 34, mass: 0.85 }}
-          style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 7px)' }}
-          className="w-full bg-[#F8F8FA]/88 backdrop-blur-2xl backdrop-saturate-150 border-b border-black/[0.08] px-2.5 sm:px-4 pb-2.5 shadow-[0_4px_18px_rgba(10,15,44,0.06)] shrink-0 z-40"
+          exit={{ y: -56, opacity: 0 }}
+          transition={{ duration: 0.28, ease: [0.32, 0.72, 0, 1] }}
+          style={{
+            paddingTop: 'calc(env(safe-area-inset-top, 0px) + 6px)',
+            fontFamily:
+              "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', system-ui, sans-serif",
+          }}
+          className="w-full bg-[#F2F2F7]/92 backdrop-blur-2xl backdrop-saturate-[180%] border-b border-[#3C3C43]/[0.18] px-3 sm:px-4 pb-[7px] shrink-0 z-40 select-none"
           role="region"
           aria-label={isInstalledOnDevice ? 'Open MyCityUnlocked App' : 'Download MyCityUnlocked App'}
         >
-          <div className="max-w-3xl mx-auto flex items-center gap-2 sm:gap-3">
+          <div className="max-w-3xl mx-auto flex items-center gap-2.5">
+            {/* Native iOS understated close button with generous touch hitbox */}
             <button
               type="button"
               onClick={handleDismiss}
               aria-label="Dismiss app banner"
-              className="w-6 h-6 rounded-full flex items-center justify-center text-slate-400/90 hover:text-slate-700 hover:bg-black/[0.05] transition-colors shrink-0 cursor-pointer"
+              className="-ml-2 min-w-[36px] min-h-[44px] flex items-center justify-center text-[#8E8E93] active:opacity-50 transition-opacity shrink-0 cursor-pointer"
             >
-              <X className="w-3.5 h-3.5 stroke-[2.25]" />
+              <X className="w-[15px] h-[15px] stroke-[2.1]" />
             </button>
 
-            <div className="w-11 h-11 rounded-[12px] overflow-hidden ring-1 ring-black/[0.08] shadow-[0_2px_8px_rgba(0,0,0,0.08)] shrink-0 bg-white">
+            {/* Apple App Store Squircle Icon */}
+            <div className="w-[46px] h-[46px] rounded-[11px] overflow-hidden ring-[0.5px] ring-black/[0.14] shadow-[0_1px_2px_rgba(0,0,0,0.08)] shrink-0 bg-white">
               <img
                 src="/logo2.png"
                 alt="MyCityUnlocked"
                 className="w-full h-full object-cover"
+                draggable={false}
               />
             </div>
 
-            <div className="min-w-0 flex-1 text-left">
-              <p className="text-[13px] font-semibold tracking-[-0.015em] text-slate-900 leading-tight truncate">
+            {/* Authentic 3-line iOS Smart App Banner metadata lockup */}
+            <div className="min-w-0 flex-1 text-left py-0.5">
+              <p className="text-[14px] font-semibold tracking-[-0.015em] text-[#000000] leading-[1.2] truncate">
                 MyCityUnlocked
               </p>
-              <p className="text-[11px] font-normal text-slate-500 leading-tight truncate mt-0.5">
-                {subtitleText}
+              <p className="text-[12px] font-normal tracking-[-0.008em] text-[#3C3C43]/75 leading-[1.25] truncate mt-[1px]">
+                Local Pros, Events &amp; Guides
               </p>
-              <div className="flex items-center gap-1 mt-0.5">
-                <div className="flex items-center gap-[1px] text-[#FF9500]" aria-hidden="true">
-                  {[0, 1, 2, 3, 4].map((idx) => (
-                    <svg key={idx} viewBox="0 0 20 20" className="w-2.5 h-2.5 fill-current">
-                      <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
-                    </svg>
-                  ))}
-                </div>
-                <span className="text-[10px] font-medium text-slate-400 truncate">
-                  Local Pros &amp; Events
-                </span>
-              </div>
+              <p className="text-[11px] font-normal tracking-[-0.004em] text-[#8E8E93] leading-[1.2] truncate mt-[2px]">
+                {storeCaption}
+              </p>
             </div>
 
+            {/* Right iOS action controls */}
             <div className="flex items-center gap-1.5 shrink-0">
               {!isIOS && !isInstalledOnDevice && deferredPrompt && (
                 <button
                   type="button"
                   onClick={handlePWAInstallClick}
-                  className="px-2.5 py-1.5 rounded-full bg-black/[0.06] hover:bg-black/[0.1] text-slate-800 text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer"
+                  className="h-[30px] px-3 rounded-full bg-[#767680]/[0.12] active:opacity-65 text-[#007AFF] text-[12px] font-semibold tracking-[-0.01em] transition-opacity whitespace-nowrap cursor-pointer"
                 >
                   Web App
                 </button>
@@ -271,7 +250,7 @@ export const MobileAppDownloadBanner: React.FC<{
                 target={isInstalledOnDevice ? '_self' : '_blank'}
                 rel={isInstalledOnDevice ? undefined : 'noopener noreferrer'}
                 onClick={handleActionClick}
-                className="inline-flex items-center justify-center px-4 py-1.5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] active:scale-[0.96] text-white text-[12px] font-bold tracking-[0.02em] shadow-[0_2px_8px_rgba(0,122,255,0.28)] transition-all whitespace-nowrap shrink-0"
+                className="inline-flex items-center justify-center h-[30px] min-w-[66px] px-4 rounded-full bg-[#007AFF] active:opacity-70 text-white text-[13px] font-bold tracking-[0.01em] transition-opacity whitespace-nowrap shrink-0"
               >
                 {actionLabel}
               </a>
