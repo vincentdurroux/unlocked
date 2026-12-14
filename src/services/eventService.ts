@@ -47,6 +47,49 @@ export function isSameDay(d1?: string | null, d2?: string | null): boolean {
 
 const DELETED_EVENTS_STORAGE_KEY = 'unlocked_deleted_events_v1';
 const DELETED_EVENTS_SETTINGS_KEY = 'deleted_events_registry';
+const EVENT_DRAFTS_STORAGE_KEY = 'mcu_event_drafts_v1';
+
+export interface EventDraft {
+  id: string;
+  title: string;
+  start_date: string;
+  end_date?: string | null;
+  start_time?: string;
+  end_time?: string | null;
+  location: string;
+  category: string;
+  image: string;
+  description: string;
+  coordinates?: { lat: number; lng: number };
+  ticket_url?: string | null;
+  price?: string | null;
+  is_free?: boolean;
+  sources?: { title: string; url: string }[];
+  published_to_events?: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+function readLocalEventDrafts(): EventDraft[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(EVENT_DRAFTS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalEventDrafts(drafts: EventDraft[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(EVENT_DRAFTS_STORAGE_KEY, JSON.stringify(drafts.slice(0, 200)));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 interface DeletedEventsRegistry {
   ids: string[];
@@ -649,6 +692,297 @@ export const eventService = {
     } catch (err) {
       console.warn('Error deleting from ai_discovered_events:', err);
       return true;
+    }
+  },
+
+  // =========================================
+  // PERSISTENT MARKDOWN / PENDING EVENT DRAFTS
+  // (Supabase ai_discovered_events + localStorage sync)
+  // =========================================
+  async getEventDrafts(): Promise<EventDraft[]> {
+    const localDrafts = readLocalEventDrafts();
+    const localById = new Map<string, EventDraft>(localDrafts.map((d) => [d.id, d]));
+    const localByTitle = new Map<string, EventDraft>(
+      localDrafts.map((d) => [normalizeEventTitle(d.title), d])
+    );
+
+    if (!isSupabaseConfigured) {
+      return localDrafts.filter((d) => !d.published_to_events);
+    }
+
+    try {
+      const { data, error } = await supabase
+        .from('ai_discovered_events')
+        .select('*')
+        .or('published_to_events.is.null,published_to_events.eq.false')
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        console.warn('Fallback to local event drafts:', error.message);
+        return localDrafts.filter((d) => !d.published_to_events);
+      }
+
+      const remoteDrafts: EventDraft[] = (data || []).map((item: any) => {
+        const sDate = item.start_date || item.date || '';
+        const eDate = item.end_date && !isSameDay(sDate, item.end_date) ? item.end_date : null;
+        const localMatch = localById.get(String(item.id)) || localByTitle.get(normalizeEventTitle(item.title));
+        const sources = Array.isArray(item.sources) ? item.sources : (localMatch?.sources || []);
+        const ticketUrl = item.ticket_url || localMatch?.ticket_url || sources?.[0]?.url || null;
+
+        return {
+          id: String(item.id),
+          title: item.title || '',
+          start_date: sDate,
+          end_date: eDate,
+          start_time: item.start_time || '',
+          end_time: item.end_time || null,
+          location: item.location || '',
+          category: item.category || 'Community',
+          image: item.image_url || localMatch?.image || '',
+          description: item.description || '',
+          coordinates:
+            item.lat && item.lng
+              ? { lat: Number(item.lat), lng: Number(item.lng) }
+              : localMatch?.coordinates,
+          ticket_url: ticketUrl,
+          price: item.price ?? localMatch?.price ?? null,
+          is_free:
+            typeof item.is_free === 'boolean'
+              ? item.is_free
+              : localMatch?.is_free !== undefined
+                ? localMatch.is_free
+                : true,
+          sources,
+          published_to_events: false,
+          created_at: item.created_at,
+        };
+      });
+
+      // Keep any local-only drafts (e.g. if Supabase insert failed offline) alongside remote drafts
+      const remoteIds = new Set(remoteDrafts.map((d) => d.id));
+      const localOnlyDrafts = localDrafts.filter(
+        (d) => d.id.startsWith('local-draft-') && !remoteIds.has(d.id) && !d.published_to_events
+      );
+      const merged = [...localOnlyDrafts, ...remoteDrafts];
+      writeLocalEventDrafts(merged);
+      return merged;
+    } catch (err) {
+      console.warn('Error loading event drafts:', err);
+      return localDrafts.filter((d) => !d.published_to_events);
+    }
+  },
+
+  async saveEventDrafts(drafts: Array<Omit<EventDraft, 'id'> & { id?: string }>): Promise<EventDraft[]> {
+    if (!drafts || drafts.length === 0) return [];
+    const nowIso = new Date().toISOString();
+
+    const makeLocalDraft = (ev: any, idx: number, resolvedId?: string): EventDraft => {
+      const sDate = ev.start_date || ev.date || '';
+      const eDate = ev.end_date && !isSameDay(sDate, ev.end_date) ? ev.end_date : null;
+      const ticketUrl = ev.ticket_url || ev.sources?.[0]?.url || null;
+      const sources =
+        Array.isArray(ev.sources) && ev.sources.length > 0
+          ? ev.sources
+          : ticketUrl
+            ? [{ title: 'Official Link', url: ticketUrl }]
+            : [];
+      return {
+        id: resolvedId || `local-draft-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
+        title: ev.title || `Untitled Event ${idx + 1}`,
+        start_date: sDate,
+        end_date: eDate,
+        start_time: ev.start_time || ev.time || '',
+        end_time: ev.end_time || null,
+        location: ev.location || '',
+        category: ev.category || 'Community',
+        image: ev.image || ev.image_url || '',
+        description: ev.description || '',
+        coordinates:
+          ev.coordinates?.lat && ev.coordinates?.lng
+            ? { lat: Number(ev.coordinates.lat), lng: Number(ev.coordinates.lng) }
+            : ev.lat && ev.lng
+              ? { lat: Number(ev.lat), lng: Number(ev.lng) }
+              : undefined,
+        ticket_url: ticketUrl,
+        price: ev.price || null,
+        is_free: ev.is_free !== undefined ? Boolean(ev.is_free) : true,
+        sources,
+        published_to_events: false,
+        created_at: nowIso,
+      };
+    };
+
+    let savedDrafts: EventDraft[] = [];
+
+    if (isSupabaseConfigured) {
+      try {
+        const payload = drafts.map((ev, idx) => {
+          const normalized = makeLocalDraft(ev, idx);
+          return {
+            title: normalized.title,
+            start_date: normalized.start_date || 'Upcoming',
+            end_date: normalized.end_date || null,
+            start_time: normalized.start_time || null,
+            end_time: normalized.end_time || null,
+            location: normalized.location || '',
+            category: normalized.category || 'Community',
+            image_url: normalized.image || '',
+            description: normalized.description || '',
+            lat: normalized.coordinates?.lat || null,
+            lng: normalized.coordinates?.lng || null,
+            sources: normalized.sources || [],
+            query: 'markdown_import',
+            month: normalized.start_date ? normalized.start_date.slice(0, 7) : '',
+            published_to_events: false,
+          };
+        });
+
+        const { data, error } = await supabase
+          .from('ai_discovered_events')
+          .insert(payload)
+          .select();
+
+        if (!error && Array.isArray(data) && data.length > 0) {
+          savedDrafts = data.map((row: any, idx: number) =>
+            makeLocalDraft(drafts[idx] || row, idx, String(row.id))
+          );
+        } else if (error) {
+          console.warn('Could not save drafts to ai_discovered_events, keeping local drafts:', error.message);
+        }
+      } catch (err) {
+        console.warn('Error inserting drafts into ai_discovered_events:', err);
+      }
+    }
+
+    if (savedDrafts.length === 0) {
+      savedDrafts = drafts.map((ev, idx) => makeLocalDraft(ev, idx));
+    }
+
+    const existing = readLocalEventDrafts();
+    const newIds = new Set(savedDrafts.map((d) => d.id));
+    const merged = [...savedDrafts, ...existing.filter((d) => !newIds.has(d.id))];
+    writeLocalEventDrafts(merged);
+    return savedDrafts;
+  },
+
+  async updateEventDraft(id: string, draft: any, previousTitle?: string | null): Promise<EventDraft | null> {
+    if (!id) return null;
+    const sDate = draft.start_date || draft.date || '';
+    const eDate = draft.end_date && !isSameDay(sDate, draft.end_date) ? draft.end_date : null;
+    const lat = draft.coordinates?.lat !== undefined ? draft.coordinates.lat : (draft.lat || 0);
+    const lng = draft.coordinates?.lng !== undefined ? draft.coordinates.lng : (draft.lng || 0);
+    const ticketUrl = draft.ticket_url ? String(draft.ticket_url).trim() : null;
+    const sources =
+      Array.isArray(draft.sources) && draft.sources.length > 0
+        ? draft.sources
+        : ticketUrl
+          ? [{ title: 'Official Link', url: ticketUrl }]
+          : [];
+
+    const updatedLocal: EventDraft = {
+      id,
+      title: draft.title || '',
+      start_date: sDate,
+      end_date: eDate,
+      start_time: draft.start_time || draft.time || '',
+      end_time: draft.end_time || null,
+      location: draft.location || '',
+      category: draft.category || 'Community',
+      image: draft.image || draft.image_url || '',
+      description: draft.description || '',
+      coordinates: lat && lng ? { lat: Number(lat), lng: Number(lng) } : undefined,
+      ticket_url: ticketUrl,
+      price: draft.price || null,
+      is_free: draft.is_free !== undefined ? Boolean(draft.is_free) : true,
+      sources,
+      published_to_events: false,
+      updated_at: new Date().toISOString(),
+    };
+
+    // Update local mirror immediately
+    const existing = readLocalEventDrafts();
+    const found = existing.some((d) => d.id === id);
+    const nextLocal = found
+      ? existing.map((d) => (d.id === id ? { ...d, ...updatedLocal } : d))
+      : [updatedLocal, ...existing];
+    writeLocalEventDrafts(nextLocal);
+
+    if (isSupabaseConfigured && !id.startsWith('local-draft-')) {
+      try {
+        const dbPayload = {
+          title: updatedLocal.title,
+          start_date: updatedLocal.start_date || 'Upcoming',
+          end_date: updatedLocal.end_date || null,
+          start_time: updatedLocal.start_time || null,
+          end_time: updatedLocal.end_time || null,
+          location: updatedLocal.location,
+          category: updatedLocal.category,
+          image_url: updatedLocal.image || '',
+          description: updatedLocal.description || '',
+          lat: lat || null,
+          lng: lng || null,
+          sources: updatedLocal.sources || [],
+          published_to_events: false,
+        };
+
+        const { error } = await supabase
+          .from('ai_discovered_events')
+          .update(dbPayload)
+          .eq('id', id);
+
+        if (error && previousTitle) {
+          await supabase
+            .from('ai_discovered_events')
+            .update(dbPayload)
+            .ilike('title', previousTitle.trim());
+        }
+      } catch (err) {
+        console.warn('Error updating event draft in ai_discovered_events:', err);
+      }
+    }
+
+    return updatedLocal;
+  },
+
+  async deleteEventDraft(id: string, title?: string): Promise<boolean> {
+    const existing = readLocalEventDrafts();
+    const normTitle = normalizeEventTitle(title);
+    const filtered = existing.filter(
+      (d) => d.id !== id && (!normTitle || normalizeEventTitle(d.title) !== normTitle)
+    );
+    writeLocalEventDrafts(filtered);
+
+    if (isSupabaseConfigured && !id.startsWith('local-draft-')) {
+      await this.deleteDiscoveredEvent(id, title);
+    }
+    return true;
+  },
+
+  async markDraftAsPublished(id?: string | null, title?: string | null): Promise<void> {
+    const existing = readLocalEventDrafts();
+    const normTitle = normalizeEventTitle(title);
+    const filtered = existing.filter(
+      (d) => (!id || d.id !== id) && (!normTitle || normalizeEventTitle(d.title) !== normTitle)
+    );
+    writeLocalEventDrafts(filtered);
+
+    if (!isSupabaseConfigured) return;
+
+    try {
+      if (id && !id.startsWith('local-draft-')) {
+        await supabase
+          .from('ai_discovered_events')
+          .update({ published_to_events: true })
+          .eq('id', id);
+      }
+      if (title) {
+        await supabase
+          .from('ai_discovered_events')
+          .update({ published_to_events: true })
+          .ilike('title', title.trim());
+      }
+    } catch (err) {
+      console.warn('Error marking draft as published:', err);
     }
   },
 

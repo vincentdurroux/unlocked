@@ -34,7 +34,8 @@ import {
   Share2,
   Ticket,
   FileText,
-  Bell
+  Bell,
+  Save
 } from 'lucide-react';
 import { APIProvider, Map, AdvancedMarker, Pin, useMapsLibrary } from '@vis.gl/react-google-maps';
 import { eventService, isSameDay } from '../services/eventService';
@@ -170,6 +171,8 @@ interface AdminEventsManagerProps {
   scrollToTop?: () => void;
   discoveredEventTitle?: string | null;
   setDiscoveredEventTitle?: (title: string | null) => void;
+  editingDraftId?: string | null;
+  setEditingDraftId?: (id: string | null) => void;
 }
 
 export function AdminEventsManager({
@@ -189,7 +192,9 @@ export function AdminEventsManager({
   setPreviewUrl,
   scrollToTop,
   discoveredEventTitle,
-  setDiscoveredEventTitle
+  setDiscoveredEventTitle,
+  editingDraftId,
+  setEditingDraftId
 }: AdminEventsManagerProps) {
   // All Events State
   const [searchQuery, setSearchQuery] = useState('');
@@ -205,6 +210,8 @@ export function AdminEventsManager({
   // Editor State
   const [isGeocoding, setIsGeocoding] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isSavingDraft, setIsSavingDraft] = useState(false);
+  const [confirmDeleteDraft, setConfirmDeleteDraft] = useState(false);
   const [showLivePreview, setShowLivePreview] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -636,26 +643,35 @@ export function AdminEventsManager({
 
       if (editingEventId) {
         await eventService.updateEvent(editingEventId, payload);
-        if (discoveredEventTitle) {
-          await eventService.markDiscoveredAsPublished(discoveredEventTitle);
+        if (editingDraftId || discoveredEventTitle) {
+          await eventService.markDraftAsPublished(editingDraftId, discoveredEventTitle);
         }
         setMsg({ type: 'success', text: `Event "${payload.title}" updated successfully!` });
       } else {
         await eventService.createEvent(payload);
-        if (discoveredEventTitle) {
-          await eventService.markDiscoveredAsPublished(discoveredEventTitle);
+        if (editingDraftId || discoveredEventTitle) {
+          await eventService.markDraftAsPublished(editingDraftId, discoveredEventTitle);
         }
-        setMsg({ type: 'success', text: `Event "${payload.title}" created successfully!` });
+        setMsg({
+          type: 'success',
+          text: editingDraftId
+            ? `Événement "${payload.title}" validé et publié !`
+            : `Event "${payload.title}" created successfully!`
+        });
       }
 
       if (onRefetchEvents) await onRefetchEvents();
 
+      const wasDraft = Boolean(editingDraftId);
+
       // Reset
       setEditingEventId(null);
+      setEditingDraftId?.(null);
       setSelectedFile(null);
       setPreviewUrl(null);
+      setConfirmDeleteDraft(false);
       if (setDiscoveredEventTitle) setDiscoveredEventTitle(null);
-      setActiveTab('all_events');
+      setActiveTab(wasDraft ? 'ai_event_search' : 'all_events');
       scrollToTop?.();
     } catch (err: any) {
       console.error('Error saving event:', err);
@@ -663,6 +679,104 @@ export function AdminEventsManager({
     } finally {
       setIsSaving(false);
     }
+  };
+
+  // Save changes to pending draft without publishing yet
+  const handleSaveDraft = async () => {
+    if (!editingDraftId) return;
+    setIsSavingDraft(true);
+    try {
+      let imageUrl = newEvent.image || '';
+      if (selectedFile) {
+        const fileToUpload = await compressImage(selectedFile);
+        const path = `events/${Date.now()}_${selectedFile.name.replace(/[^a-zA-Z0-9.-]/g, '_')}`;
+        imageUrl = await storageService.uploadFile('images', path, fileToUpload);
+      }
+
+      const sDate = (newEvent.start_date || '').trim();
+      const eDate = newEvent.end_date && !isSameDay(sDate, newEvent.end_date) ? newEvent.end_date.trim() : null;
+      const finalLat = Number(newEvent.lat) || 0;
+      const finalLng = Number(newEvent.lng) || 0;
+
+      const draftPayload = {
+        title: (newEvent.title || '').trim() || 'Untitled Event',
+        start_date: sDate,
+        end_date: eDate,
+        start_time: newEvent.start_time || '',
+        end_time: newEvent.end_time || '',
+        location: (newEvent.location || '').trim(),
+        category: (newEvent.category || '').trim() || 'Community',
+        description: getCompiledDescription(),
+        image: imageUrl,
+        image_url: imageUrl,
+        coordinates: finalLat && finalLng ? { lat: finalLat, lng: finalLng } : undefined,
+        lat: finalLat,
+        lng: finalLng,
+        ticket_url: newEvent.ticket_url ? newEvent.ticket_url.trim() : null,
+        price: newEvent.price ? newEvent.price.trim() : null,
+        is_free: Boolean(newEvent.is_free),
+        sources:
+          newEvent.sources && newEvent.sources.length > 0
+            ? newEvent.sources
+            : newEvent.ticket_url
+              ? [{ title: 'Official Link', url: newEvent.ticket_url.trim() }]
+              : [],
+      };
+
+      await eventService.updateEventDraft(editingDraftId, draftPayload, discoveredEventTitle);
+      setMsg({
+        type: 'success',
+        text: `Brouillon "${draftPayload.title}" sauvegardé en attente de validation.`,
+      });
+      setEditingEventId(null);
+      setEditingDraftId?.(null);
+      setSelectedFile(null);
+      setPreviewUrl(null);
+      setConfirmDeleteDraft(false);
+      setDiscoveredEventTitle?.(null);
+      setActiveTab('ai_event_search');
+      scrollToTop?.();
+    } catch (err: any) {
+      setMsg({ type: 'error', text: err?.message || 'Erreur lors de la sauvegarde du brouillon.' });
+    } finally {
+      setIsSavingDraft(false);
+    }
+  };
+
+  // Delete pending draft directly from editor
+  const handleDeleteCurrentDraft = async () => {
+    if (!editingDraftId) return;
+    if (!confirmDeleteDraft) {
+      setConfirmDeleteDraft(true);
+      return;
+    }
+    setIsSavingDraft(true);
+    try {
+      await eventService.deleteEventDraft(editingDraftId, discoveredEventTitle || newEvent.title);
+      setMsg({ type: 'success', text: 'Brouillon supprimé.' });
+      setEditingEventId(null);
+      setEditingDraftId?.(null);
+      setSelectedFile(null);
+      setPreviewUrl(null);
+      setConfirmDeleteDraft(false);
+      setDiscoveredEventTitle?.(null);
+      setActiveTab('ai_event_search');
+      scrollToTop?.();
+    } catch (err: any) {
+      setMsg({ type: 'error', text: err?.message || 'Erreur lors de la suppression du brouillon.' });
+    } finally {
+      setIsSavingDraft(false);
+    }
+  };
+
+  const handleExitEditor = () => {
+    const returnToDrafts = Boolean(editingDraftId);
+    setEditingEventId(null);
+    setEditingDraftId?.(null);
+    setDiscoveredEventTitle?.(null);
+    setConfirmDeleteDraft(false);
+    setActiveTab(returnToDrafts ? 'ai_event_search' : 'all_events');
+    scrollToTop?.();
   };
 
   // Quick date setter
@@ -692,31 +806,38 @@ export function AdminEventsManager({
           <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() => {
-                setActiveTab('all_events');
-                setEditingEventId(null);
-              }}
+              onClick={handleExitEditor}
               className="p-2.5 bg-slate-50 hover:bg-slate-100 text-slate-600 rounded-xl transition-colors cursor-pointer"
-              title="Back to All Events"
+              title={editingDraftId ? 'Retour aux brouillons' : 'Back to All Events'}
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-[10px] font-extrabold uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-600 border border-emerald-100">
-                  {editingEventId ? 'Event Editor' : 'New Event'}
-                </span>
+                {editingDraftId ? (
+                  <span className="text-[10px] font-extrabold uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                    Brouillon en attente
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-extrabold uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-600 border border-emerald-100">
+                    {editingEventId ? 'Event Editor' : 'New Event'}
+                  </span>
+                )}
                 {editingEventId && (
                   <span className="text-[11px] text-slate-400 font-mono">ID: {editingEventId.slice(0, 8)}...</span>
                 )}
               </div>
               <h3 className="text-lg sm:text-xl font-bold font-display text-slate-900 mt-0.5">
-                {editingEventId ? (newEvent.title || 'Edit Event') : 'Create New Community Event'}
+                {editingDraftId
+                  ? (newEvent.title || 'Éditer le brouillon')
+                  : editingEventId
+                    ? (newEvent.title || 'Edit Event')
+                    : 'Create New Community Event'}
               </h3>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 w-full sm:w-auto">
+          <div className="flex items-center gap-2 w-full sm:w-auto flex-wrap">
             <button
               type="button"
               onClick={() => setShowLivePreview(prev => !prev)}
@@ -731,14 +852,45 @@ export function AdminEventsManager({
               <span>{showLivePreview ? 'Hide Live Preview' : 'Live Preview'}</span>
             </button>
 
+            {editingDraftId && (
+              <>
+                <button
+                  type="button"
+                  disabled={isSaving || isSavingDraft}
+                  onClick={handleDeleteCurrentDraft}
+                  className={cn(
+                    "px-3.5 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 border cursor-pointer disabled:opacity-50",
+                    confirmDeleteDraft
+                      ? "bg-rose-600 text-white border-rose-600 shadow-sm"
+                      : "bg-rose-50 text-rose-600 border-rose-200 hover:bg-rose-100"
+                  )}
+                  title="Supprimer ce brouillon"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>{confirmDeleteDraft ? 'Confirmer' : 'Supprimer'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isSaving || isSavingDraft}
+                  onClick={handleSaveDraft}
+                  className="flex-1 sm:flex-none px-4 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl font-bold text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+                >
+                  {isSavingDraft ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                  <span>Sauver brouillon</span>
+                </button>
+              </>
+            )}
+
             <button
               type="button"
-              disabled={isSaving}
+              disabled={isSaving || isSavingDraft}
               onClick={handleSaveEvent}
               className="flex-1 sm:flex-none px-6 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl font-bold text-xs uppercase tracking-widest shadow-lg shadow-emerald-500/20 transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer active:scale-95"
             >
               {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-              <span>{editingEventId ? 'Update Event' : 'Publish Event'}</span>
+              <span>
+                {editingDraftId ? 'Valider & Publier' : editingEventId ? 'Update Event' : 'Publish Event'}
+              </span>
             </button>
           </div>
         </div>
@@ -1418,24 +1570,34 @@ Live music performances, artists, and event highlights
 
 
             {/* Bottom Actions */}
-            <div className="flex items-center justify-end gap-3 pt-2">
+            <div className="flex items-center justify-end gap-3 pt-2 flex-wrap">
               <button
                 type="button"
-                onClick={() => {
-                  setActiveTab('all_events');
-                  setEditingEventId(null);
-                }}
+                onClick={handleExitEditor}
                 className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold uppercase tracking-wider rounded-xl transition-all cursor-pointer"
               >
-                Cancel
+                {editingDraftId ? 'Retour aux brouillons' : 'Cancel'}
               </button>
+              {editingDraftId && (
+                <button
+                  type="button"
+                  disabled={isSaving || isSavingDraft}
+                  onClick={handleSaveDraft}
+                  className="px-5 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl font-bold text-xs uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  {isSavingDraft ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                  <span>Sauver brouillon</span>
+                </button>
+              )}
               <button
                 type="submit"
-                disabled={isSaving}
+                disabled={isSaving || isSavingDraft}
                 className="px-6 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl font-bold text-xs uppercase tracking-widest shadow-md shadow-emerald-500/15 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-                <span>{editingEventId ? 'Update Event' : 'Publish Event'}</span>
+                <span>
+                  {editingDraftId ? 'Valider & Publier' : editingEventId ? 'Update Event' : 'Publish Event'}
+                </span>
               </button>
             </div>
           </div>

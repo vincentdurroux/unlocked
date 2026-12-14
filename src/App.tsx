@@ -9100,6 +9100,7 @@ function AdminView({
   const [activeRecId, setActiveRecId] = useState<string | null>(null);
   const [editingProId, setEditingProId] = useState<string | null>(null);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
+  const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [completedPros, setCompletedPros] = useState<Professional[]>([]);
   const [activeProFilter, setActiveProFilter] = useState<'recommended' | 'google'>('recommended');
@@ -11117,10 +11118,12 @@ function AdminView({
                 onClick={() => {
                   setActiveTab('all_events');
                   setEditingEventId(null);
+                  setEditingDraftId(null);
+                  setDiscoveredEventTitle?.(null);
                 }}
                 className={cn(
                   "flex-1 lg:flex-none px-4 lg:px-6 py-2.5 rounded-xl text-[10px] lg:text-xs font-bold uppercase tracking-widest transition-all whitespace-nowrap",
-                  activeTab === 'all_events' || activeTab === 'edit_event' ? "bg-white text-emerald-500 shadow-sm" : "text-slate-400 hover:text-slate-600"
+                  (activeTab === 'all_events' || (activeTab === 'edit_event' && !editingDraftId)) ? "bg-white text-emerald-500 shadow-sm" : "text-slate-400 hover:text-slate-600"
                 )}
               >
                 All Events
@@ -11129,13 +11132,15 @@ function AdminView({
                 onClick={() => {
                   setActiveTab('add_event');
                   setEditingEventId(null);
+                  setEditingDraftId(null);
+                  setDiscoveredEventTitle?.(null);
                   setNewEvent({ ...initialNewEventState });
                   setSelectedFile(null);
                   setPreviewUrl(null);
                 }}
                 className={cn(
                   "flex-1 lg:flex-none px-4 lg:px-6 py-2.5 rounded-xl text-[10px] lg:text-xs font-bold uppercase tracking-widest transition-all whitespace-nowrap",
-                  activeTab === 'add_event' && !editingEventId ? "bg-white text-emerald-500 shadow-sm" : "text-slate-400 hover:text-slate-600"
+                  activeTab === 'add_event' && !editingEventId && !editingDraftId ? "bg-white text-emerald-500 shadow-sm" : "text-slate-400 hover:text-slate-600"
                 )}
               >
                 Add New Event
@@ -11144,14 +11149,16 @@ function AdminView({
                 onClick={() => {
                   setActiveTab('ai_event_search');
                   setEditingEventId(null);
+                  setEditingDraftId(null);
+                  setDiscoveredEventTitle?.(null);
                 }}
                 className={cn(
                   "flex-1 lg:flex-none px-4 lg:px-6 py-2.5 rounded-xl text-[10px] lg:text-xs font-bold uppercase tracking-widest transition-all whitespace-nowrap flex items-center gap-1.5",
-                  activeTab === 'ai_event_search' ? "bg-white text-brand-blue shadow-sm border border-brand-blue/20 font-extrabold" : "text-slate-400 hover:text-slate-600"
+                  (activeTab === 'ai_event_search' || Boolean(editingDraftId)) ? "bg-white text-brand-blue shadow-sm border border-brand-blue/20 font-extrabold" : "text-slate-400 hover:text-slate-600"
                 )}
               >
-                <Sparkles className="w-3.5 h-3.5 text-sky-400 animate-pulse" />
-                <span>AI Agent (Web Discovery)</span>
+                <FileText className="w-3.5 h-3.5 text-brand-blue" />
+                <span>Import Markdown</span>
               </button>
             </div>
           </div>
@@ -12874,6 +12881,8 @@ function AdminView({
               scrollToTop={scrollToTop}
               discoveredEventTitle={discoveredEventTitle}
               setDiscoveredEventTitle={setDiscoveredEventTitle}
+              editingDraftId={editingDraftId}
+              setEditingDraftId={setEditingDraftId}
             />
           )}
 
@@ -12885,6 +12894,7 @@ function AdminView({
                 setDiscoveredEventTitle={setDiscoveredEventTitle}
                 onEditEvent={(event) => {
                   setEditingEventId(null);
+                  setEditingDraftId(event.id);
                   setDiscoveredEventTitle(event.title);
                   const sDate = event.start_date || event.date || '';
                   const eDate = event.end_date && event.end_date !== sDate ? event.end_date : '';
@@ -12907,7 +12917,7 @@ function AdminView({
                   });
                   setPreviewUrl(event.image || null);
                   setSelectedFile(null);
-                  setActiveTab('edit_event');
+                  setActiveTab('add_event');
                   scrollToTop?.();
                 }}
               />
