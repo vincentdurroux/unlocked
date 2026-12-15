@@ -8472,172 +8472,207 @@ function RecommendationItem({ rec, onUpdate, onStartAdding }: { rec: any, onUpda
     }
   };
 
-  const getStatusColor = (status: string) => {
+  const getStatusMeta = (status: string) => {
     switch (status) {
-      case 'validated': return 'text-emerald-500 bg-emerald-50 border-emerald-100';
-      case 'refused': return 'text-red-500 bg-red-50 border-red-100';
-      default: return 'text-amber-500 bg-amber-50 border-amber-100';
+      case 'validated':
+        return { label: 'Validated', colorClass: 'text-emerald-600', icon: <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> };
+      case 'refused':
+        return { label: 'Refused', colorClass: 'text-rose-600', icon: <X className="w-3.5 h-3.5 shrink-0" /> };
+      default:
+        return { label: 'Pending review', colorClass: 'text-amber-600', icon: <Clock className="w-3.5 h-3.5 shrink-0" /> };
     }
   };
 
-  const getStatusIcon = (status: string) => {
-    switch (status) {
-      case 'validated': return <CheckCircle2 className="w-3.5 h-3.5" />;
-      case 'refused': return <X className="w-3.5 h-3.5" />;
-      default: return <Clock className="w-3.5 h-3.5" />;
-    }
-  };
+  const statusMeta = getStatusMeta(rec.status);
+  const displayName = rec.pro_name || rec.company_name || 'Unnamed professional';
+  const initials = displayName
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w: string) => w[0]?.toUpperCase() || '')
+    .join('');
 
   return (
-    <div className="bg-white p-5 md:p-6 rounded-[28px] md:rounded-[32px] border border-slate-100 shadow-sm hover:shadow-md transition-all space-y-4 max-w-full overflow-hidden">
-      <div className="flex flex-col sm:flex-row justify-between items-start gap-4">
-        <div className="flex gap-4 w-full sm:w-auto">
-          {rec.pro_image_url && (
-            <div className="w-14 h-14 md:w-16 md:h-16 rounded-2xl overflow-hidden flex-shrink-0 border border-slate-100 shadow-sm">
-              <img src={rec.pro_image_url} alt="" className="w-full h-full object-cover" />
+    <div className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden transition-colors hover:border-slate-300/90 max-w-full">
+      {/* Header Row */}
+      <div className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+        <div className="flex items-start gap-3.5 min-w-0 flex-1">
+          {rec.pro_image_url ? (
+            <img
+              src={rec.pro_image_url}
+              alt={displayName}
+              referrerPolicy="no-referrer"
+              className="w-12 h-12 rounded-xl object-cover border border-slate-200/80 shrink-0"
+            />
+          ) : (
+            <div className="w-12 h-12 rounded-xl bg-slate-100 text-slate-600 font-semibold text-sm flex items-center justify-center shrink-0">
+              {initials || <User className="w-5 h-5 text-slate-400" />}
             </div>
           )}
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-              <h3 className="font-bold text-base md:text-lg text-slate-900 truncate max-w-[200px]">{rec.pro_name || rec.company_name}</h3>
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <h4 className="font-semibold text-base text-slate-900 truncate max-w-full">
+                {displayName}
+              </h4>
               {rec.pro_name && rec.company_name && (
-                <span className="text-slate-400 font-medium text-xs md:text-sm">at {rec.company_name}</span>
+                <span className="text-sm text-slate-500 truncate">
+                  · {rec.company_name}
+                </span>
               )}
             </div>
-            <div className="flex flex-wrap items-center gap-2 mt-1">
-              <span className="px-2 py-0.5 bg-slate-100 text-[9px] md:text-[10px] font-bold uppercase text-slate-500 rounded-full tracking-wider">{rec.pro_category}</span>
-              <div className={cn(
-                "px-2 py-0.5 rounded-full text-[9px] md:text-[10px] font-bold uppercase tracking-widest border flex items-center gap-1",
-                getStatusColor(rec.status)
-              )}>
-                {getStatusIcon(rec.status)}
-                {rec.status || 'pending'}
-              </div>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
+              {rec.pro_category && (
+                <span className="font-medium text-slate-700">{rec.pro_category}</span>
+              )}
+              {rec.pro_category && <span aria-hidden="true" className="text-slate-300">·</span>}
+              <span className={cn("inline-flex items-center gap-1 font-medium", statusMeta.colorClass)}>
+                {statusMeta.icon}
+                {statusMeta.label}
+              </span>
+              <span aria-hidden="true" className="text-slate-300">·</span>
+              <span className="tabular-nums text-slate-400">
+                {rec.created_at ? new Date(rec.created_at).toLocaleDateString() : 'Recently'}
+              </span>
             </div>
           </div>
         </div>
-        <span className="text-[10px] text-slate-400 font-bold uppercase sm:ml-auto whitespace-nowrap">{rec.created_at ? new Date(rec.created_at).toLocaleDateString() : 'Recently'}</span>
+
+        {/* Primary / Secondary Action Controls */}
+        {!showRefuseForm && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {rec.status === 'validated' ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-700 bg-emerald-50 rounded-xl whitespace-nowrap">
+                <CheckCircle2 className="w-3.5 h-3.5" /> Validated
+              </span>
+            ) : rec.status !== 'refused' && (
+              <button
+                type="button"
+                disabled={isUpdating}
+                onClick={() => onStartAdding(rec)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-brand-navy hover:bg-brand-blue text-white rounded-xl text-xs font-semibold transition-colors disabled:opacity-50 whitespace-nowrap cursor-pointer"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Approve &amp; Create Profile
+              </button>
+            )}
+            {(rec.status === 'pending' || !rec.status) && (
+              <button
+                type="button"
+                disabled={isUpdating}
+                onClick={() => setShowRefuseForm(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-200 text-slate-600 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 rounded-xl text-xs font-semibold transition-colors disabled:opacity-50 whitespace-nowrap cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+                Refuse
+              </button>
+            )}
+            {rec.status && rec.status !== 'pending' && (
+              <button
+                type="button"
+                disabled={isUpdating}
+                onClick={() => handleUpdateStatus('pending')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-200 text-slate-600 hover:text-amber-700 hover:border-amber-200 hover:bg-amber-50 rounded-xl text-xs font-semibold transition-colors disabled:opacity-50 whitespace-nowrap cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Restore to Pending
+              </button>
+            )}
+          </div>
+        )}
       </div>
-      
-      {rec.status !== 'refused' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 text-sm bg-slate-50/50 p-4 rounded-2xl">
+
+      {/* Contact & Recommender Strip */}
+      {rec.status !== 'refused' && (rec.pro_email || rec.pro_phone || rec.user_email) && (
+        <div className="px-4 sm:px-5 py-3 border-t border-slate-100 bg-slate-50/50 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
           {rec.pro_email && (
-            <div className="space-y-1">
-              <p className="text-[10px] uppercase font-semibold text-slate-400 tracking-wider flex items-center gap-1">
-                <Mail className="w-3 h-3" /> Email
-              </p>
-              <p className="font-medium text-slate-700 truncate">{rec.pro_email}</p>
+            <div className="min-w-0">
+              <span className="text-slate-400 font-medium block">Email</span>
+              <span className="text-slate-700 font-medium truncate block mt-0.5">{rec.pro_email}</span>
             </div>
           )}
           {rec.pro_phone && (
-            <div className="space-y-1">
-              <p className="text-[10px] uppercase font-semibold text-slate-400 tracking-wider flex items-center gap-1">
-                <Phone className="w-3 h-3" /> Phone
-              </p>
-              <p className="font-medium text-slate-700">{rec.pro_phone}</p>
+            <div className="min-w-0">
+              <span className="text-slate-400 font-medium block">Phone</span>
+              <span className="text-slate-700 font-medium tabular-nums block mt-0.5">{rec.pro_phone}</span>
             </div>
           )}
-          <div className="space-y-1">
-            <p className="text-[10px] uppercase font-semibold text-slate-400 tracking-wider">Suggested by</p>
-            <p className="font-medium text-brand-blue truncate">{rec.user_email}</p>
-          </div>
+          {rec.user_email && (
+            <div className="min-w-0">
+              <span className="text-slate-400 font-medium block">Recommended by</span>
+              <span className="text-brand-blue font-medium truncate block mt-0.5">{rec.user_email}</span>
+            </div>
+          )}
         </div>
       )}
 
+      {/* Member Notes */}
       {rec.status !== 'refused' && rec.notes && (
-        <div className="bg-slate-50 p-4 rounded-2xl">
-          <p className="text-[10px] uppercase font-semibold text-slate-400 tracking-wider mb-2">Member Notes</p>
-          <p className="text-slate-600 text-sm leading-relaxed italic">"{rec.notes}"</p>
+        <div className="px-4 sm:px-5 py-3.5 border-t border-slate-100 space-y-1">
+          <p className="text-xs font-medium text-slate-400">Member note</p>
+          <p className="text-sm text-slate-700 leading-relaxed">&ldquo;{rec.notes}&rdquo;</p>
         </div>
       )}
 
+      {/* Refusal Info */}
       {rec.status === 'refused' && (
-        <div className="bg-rose-50/30 p-4 rounded-2xl border border-rose-100/50">
-          <p className="text-[10px] text-rose-400 font-bold uppercase tracking-widest flex items-center gap-1.5 mb-1">
-            <AlertCircle className="w-3 h-3" /> Recommended Pro Refused
-          </p>
-          <p className="text-xs text-slate-500 font-medium">This recommendation is currently hidden from the live app. You can reset it to move it back to the moderation queue.</p>
+        <div className="px-4 sm:px-5 py-3 border-t border-slate-100 bg-rose-50/30 space-y-1">
+          {rec.admin_notes ? (
+            <>
+              <p className="text-xs font-semibold text-rose-600">Refusal reason</p>
+              <p className="text-sm text-slate-700 leading-relaxed">{rec.admin_notes}</p>
+            </>
+          ) : (
+            <p className="text-xs text-slate-500">
+              Hidden from the live directory. Restore to pending to review again.
+            </p>
+          )}
         </div>
       )}
 
-      {rec.admin_notes && (
-        <div className="bg-red-50/50 p-4 rounded-2xl border border-red-100">
-          <p className="text-[10px] uppercase font-semibold text-red-500 tracking-wider mb-2">Admin Explanation</p>
-          <p className="text-red-700 text-sm leading-relaxed">{rec.admin_notes}</p>
+      {rec.status !== 'refused' && rec.admin_notes && (
+        <div className="px-4 sm:px-5 py-3 border-t border-slate-100 bg-rose-50/30 space-y-1">
+          <p className="text-xs font-semibold text-rose-600">Admin note</p>
+          <p className="text-sm text-rose-700 leading-relaxed">{rec.admin_notes}</p>
         </div>
       )}
 
       {error && (
-        <div className="bg-red-50 p-3 rounded-xl border border-red-100 text-xs text-red-500 flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 flex-shrink-0" />
-          {error}
+        <div className="px-4 sm:px-5 py-3 border-t border-rose-100 bg-rose-50 text-xs text-rose-600 flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{error}</span>
         </div>
       )}
 
-      <div className="pt-4 border-t border-slate-50 flex flex-wrap items-center gap-3">
-        {!showRefuseForm ? (
-          <>
-            {rec.status === 'validated' ? (
-              <div className="flex items-center gap-2 px-4 py-2 bg-emerald-500 text-white rounded-xl text-[10px] font-bold uppercase tracking-widest">
-                <CheckCircle2 className="w-3.5 h-3.5" /> Validated
-              </div>
-            ) : rec.status !== 'refused' && (
-              <button 
-                disabled={isUpdating}
-                onClick={() => onStartAdding(rec)}
-                className="flex items-center gap-2 px-4 py-2 bg-slate-100 text-slate-500 hover:bg-emerald-50 hover:text-emerald-500 rounded-xl text-[10px] font-bold uppercase tracking-widest transition-all disabled:opacity-50"
-              >
-                <CheckCircle2 className="w-3.5 h-3.5" /> Start adding pro
-              </button>
-            )}
-            {rec.status === 'pending' && (
-              <button 
-                disabled={isUpdating}
-                onClick={() => setShowRefuseForm(true)}
-                className="flex items-center gap-2 px-4 py-2 bg-slate-100 text-slate-500 hover:bg-red-50 hover:text-red-500 rounded-xl text-[10px] font-bold uppercase tracking-widest transition-all disabled:opacity-50"
-              >
-                <X className="w-3.5 h-3.5" /> Refuse
-              </button>
-            )}
-            {rec.status !== 'pending' && (
-              <button 
-                disabled={isUpdating}
-                onClick={() => handleUpdateStatus('pending')}
-                className="flex items-center gap-2 px-4 py-2 bg-slate-100 text-slate-500 rounded-xl text-[10px] font-bold uppercase tracking-widest hover:bg-amber-50 hover:text-amber-500 transition-all disabled:opacity-50"
-              >
-                <RotateCcw className="w-3.5 h-3.5" /> Reset pending
-              </button>
-            )}
-          </>
-        ) : (
-          <div className="w-full space-y-3">
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-semibold uppercase tracking-widest text-slate-400">Refusal Reason / Explanation</label>
-              <textarea 
-                value={refuseReason}
-                onChange={e => setRefuseReason(e.target.value)}
-                placeholder="Explain why this professional was refused..."
-                className="w-full p-4 bg-slate-50 rounded-2xl border-none focus:ring-2 focus:ring-red-100 text-sm h-24"
-              />
-            </div>
-            <div className="flex items-center gap-2">
-              <button 
-                disabled={isUpdating || !refuseReason.trim()}
-                onClick={() => handleUpdateStatus('refused')}
-                className="flex items-center gap-2 px-4 py-2 bg-red-500 text-white rounded-xl text-[10px] font-bold uppercase tracking-widest hover:bg-red-600 transition-all disabled:opacity-50"
-              >
-                Confirm refusal
-              </button>
-              <button 
-                onClick={() => setShowRefuseForm(false)}
-                className="px-4 py-2 bg-slate-100 text-slate-500 rounded-xl text-[10px] font-bold uppercase tracking-widest hover:bg-slate-200 transition-all"
-              >
-                Cancel
-              </button>
-            </div>
+      {/* Inline Refusal Form */}
+      {showRefuseForm && (
+        <div className="px-4 sm:px-5 py-4 border-t border-slate-100 bg-slate-50/60 space-y-3">
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-slate-700">Reason for refusal</label>
+            <textarea
+              value={refuseReason}
+              onChange={e => setRefuseReason(e.target.value)}
+              placeholder="Explain why this recommendation was declined..."
+              className="w-full p-3 bg-white rounded-xl border border-slate-200 focus:outline-none focus:border-rose-400 focus:ring-2 focus:ring-rose-500/15 text-sm text-slate-900 h-20 resize-none"
+            />
           </div>
-        )}
-      </div>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowRefuseForm(false)}
+              className="px-3.5 py-2 bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 rounded-xl text-xs font-semibold transition-colors cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={isUpdating || !refuseReason.trim()}
+              onClick={() => handleUpdateStatus('refused')}
+              className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              {isUpdating ? 'Saving...' : 'Confirm Refusal'}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -9101,7 +9136,7 @@ function AdminView({
   const [recommendations, setRecommendations] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [dashboardCategory, setDashboardCategory] = useState<'pros' | 'events' | 'testimonies' | 'reported_users' | 'highlights' | 'guides' | 'announcements' | 'analytics'>('pros');
-  const [activeTab, setActiveTab ] = useState<'recommendations' | 'add_pro' | 'edit_pro' | 'add_event' | 'edit_event' | 'all_events' | 'ai_event_search' | 'completed' | 'refused' | 'import_csv' | 'google_places'>('recommendations');
+  const [activeTab, setActiveTab ] = useState<'recommendations' | 'add_pro' | 'edit_pro' | 'add_event' | 'edit_event' | 'all_events' | 'ai_event_search' | 'completed' | 'refused' | 'import_csv' | 'google_places'>('completed');
   const [activeRecId, setActiveRecId] = useState<string | null>(null);
   const [editingProId, setEditingProId] = useState<string | null>(null);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
@@ -10920,7 +10955,7 @@ function AdminView({
           <button 
             onClick={() => {
               setDashboardCategory('pros');
-              setActiveTab('recommendations');
+              setActiveTab('completed');
             }}
             className={cn(
               "px-1 py-3 rounded-[18px] text-[9px] sm:text-[10px] md:text-xs font-bold uppercase tracking-widest transition-all flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2",
@@ -11022,101 +11057,149 @@ function AdminView({
       </div>
 
       <div className="mb-8">
-        {dashboardCategory === 'pros' ? (
-          <div className="flex items-center gap-1 overflow-x-auto pb-2 no-scrollbar -mx-4 md:-mx-6 px-4 md:px-6">
-            <div className="flex shrink-0 w-full min-w-max lg:w-auto gap-1 bg-slate-100 p-1.5 rounded-2xl">
-              <button 
-                onClick={() => {
-                  setActiveTab('completed');
-                  setActiveRecId(null);
-                  setEditingProId(null);
-                  setSelectedFile(null);
-                }}
-                className={cn(
-                  "flex-1 lg:flex-none px-3 lg:px-5 py-2 rounded-xl text-[10px] lg:text-xs font-bold uppercase tracking-widest transition-all whitespace-nowrap",
-                  activeTab === 'completed' ? "bg-white text-brand-blue shadow-sm" : "text-slate-400 hover:text-slate-600"
-                )}
-              >
-                Active
-              </button>
-              <button 
-                onClick={() => setActiveTab('recommendations')}
-                className={cn(
-                  "flex-1 lg:flex-none px-3 lg:px-5 py-2 rounded-xl text-[10px] lg:text-xs font-bold uppercase tracking-widest transition-all whitespace-nowrap",
-                  activeTab === 'recommendations' ? "bg-white text-brand-blue shadow-sm" : "text-slate-400 hover:text-slate-600"
-                )}
-              >
-                Recs
-              </button>
-              <button 
-                onClick={() => {
-                  setActiveTab('add_pro');
-                  setActiveRecId(null);
-                  setEditingProId(null);
-                  setSelectedFile(null);
-                  setNewPro({ ...initialNewProState });
-                  setPreviewUrl(null);
-                }}
-                className={cn(
-                  "flex-1 lg:flex-none px-3 lg:px-5 py-2 rounded-xl text-[10px] lg:text-xs font-bold uppercase tracking-widest transition-all whitespace-nowrap",
-                  activeTab === 'add_pro' ? "bg-white text-brand-blue shadow-sm" : "text-slate-400 hover:text-slate-600"
-                )}
-              >
-                Add Pro
-              </button>
-              {activeTab === 'edit_pro' && (
-                <button 
+        {dashboardCategory === 'pros' ? (() => {
+          const pendingRecsCount = recommendations.filter(r => r.status === 'pending' || !r.status).length;
+          const refusedRecsCount = recommendations.filter(r => r.status === 'refused').length;
+
+          return (
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              {/* Left: Primary View Switcher with Live Tabular Counts */}
+              <div className="flex items-center gap-1 p-1 bg-slate-100/90 rounded-xl border border-slate-200/60 overflow-x-auto no-scrollbar w-full lg:w-auto">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('completed');
+                    setActiveRecId(null);
+                    setEditingProId(null);
+                    setSelectedFile(null);
+                  }}
                   className={cn(
-                    "flex-1 lg:flex-none px-3 lg:px-5 py-2 rounded-xl text-[10px] lg:text-xs font-bold uppercase tracking-widest transition-all whitespace-nowrap bg-white text-amber-500 shadow-sm border border-amber-100"
+                    "flex-1 lg:flex-none px-3.5 py-2 rounded-lg text-xs font-semibold transition-all whitespace-nowrap shrink-0 flex items-center justify-center gap-2 cursor-pointer",
+                    activeTab === 'completed' || activeTab === 'edit_pro'
+                      ? "bg-white text-slate-900 shadow-xs"
+                      : "text-slate-600 hover:text-slate-900"
                   )}
                 >
-                  Edit Profile
+                  <span>Directory</span>
+                  <span className={cn(
+                    "text-[11px] font-semibold tabular-nums",
+                    activeTab === 'completed' || activeTab === 'edit_pro' ? "text-brand-blue" : "text-slate-400"
+                  )}>
+                    {completedPros.length}
+                  </span>
                 </button>
-              )}
-              <button 
-                onClick={() => {
-                  setActiveTab('refused');
-                  setActiveRecId(null);
-                  setEditingProId(null);
-                  setSelectedFile(null);
-                }}
-                className={cn(
-                  "flex-1 lg:flex-none px-3 lg:px-5 py-2 rounded-xl text-[10px] lg:text-xs font-bold uppercase tracking-widest transition-all whitespace-nowrap",
-                  activeTab === 'refused' ? "bg-white text-brand-blue shadow-sm" : "text-slate-400 hover:text-slate-600"
-                )}
-              >
-                Refused
-              </button>
-              <button 
-                onClick={() => {
-                  setActiveTab('import_csv');
-                  setActiveRecId(null);
-                  setEditingProId(null);
-                }}
-                className={cn(
-                  "flex-1 lg:flex-none px-3 lg:px-5 py-2 rounded-xl text-[10px] lg:text-xs font-bold uppercase tracking-widest transition-all whitespace-nowrap",
-                  activeTab === 'import_csv' ? "bg-white text-indigo-600 shadow-sm border border-indigo-100" : "text-slate-400 hover:text-slate-600"
-                )}
-              >
-                Import CSV
-              </button>
-              <button 
-                onClick={() => {
-                  setActiveTab('google_places');
-                  setActiveRecId(null);
-                  setEditingProId(null);
-                }}
-                className={cn(
-                  "flex-1 lg:flex-none px-3 lg:px-5 py-2 rounded-xl text-[10px] lg:text-xs font-bold uppercase tracking-widest transition-all whitespace-nowrap flex items-center justify-center gap-1.5",
-                  activeTab === 'google_places' ? "bg-white text-brand-blue shadow-sm border border-brand-blue/20 font-extrabold" : "text-slate-400 hover:text-slate-600"
-                )}
-              >
-                <MapPin className="w-3.5 h-3.5 text-brand-blue" />
-                <span>Google Places</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('recommendations');
+                    setEditingProId(null);
+                  }}
+                  className={cn(
+                    "flex-1 lg:flex-none px-3.5 py-2 rounded-lg text-xs font-semibold transition-all whitespace-nowrap shrink-0 flex items-center justify-center gap-2 cursor-pointer",
+                    activeTab === 'recommendations'
+                      ? "bg-white text-slate-900 shadow-xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  )}
+                >
+                  <span>Pending Review</span>
+                  <span className={cn(
+                    "text-[11px] font-semibold tabular-nums",
+                    pendingRecsCount > 0
+                      ? "text-amber-600"
+                      : activeTab === 'recommendations'
+                        ? "text-slate-600"
+                        : "text-slate-400"
+                  )}>
+                    {pendingRecsCount}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('refused');
+                    setActiveRecId(null);
+                    setEditingProId(null);
+                    setSelectedFile(null);
+                  }}
+                  className={cn(
+                    "flex-1 lg:flex-none px-3.5 py-2 rounded-lg text-xs font-semibold transition-all whitespace-nowrap shrink-0 flex items-center justify-center gap-2 cursor-pointer",
+                    activeTab === 'refused'
+                      ? "bg-white text-slate-900 shadow-xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  )}
+                >
+                  <span>Refused</span>
+                  <span className="text-[11px] font-semibold tabular-nums text-slate-400">
+                    {refusedRecsCount}
+                  </span>
+                </button>
+              </div>
+
+              {/* Right: Clear Creation & Import Actions */}
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('google_places');
+                    setActiveRecId(null);
+                    setEditingProId(null);
+                  }}
+                  className={cn(
+                    "px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 border cursor-pointer",
+                    activeTab === 'google_places'
+                      ? "bg-brand-blue/10 border-brand-blue/30 text-brand-blue"
+                      : "bg-white border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+                  )}
+                >
+                  <MapPin className="w-3.5 h-3.5 text-brand-blue shrink-0" />
+                  <span>Google Places</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('import_csv');
+                    setActiveRecId(null);
+                    setEditingProId(null);
+                  }}
+                  className={cn(
+                    "px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 border cursor-pointer",
+                    activeTab === 'import_csv'
+                      ? "bg-indigo-50 border-indigo-200 text-indigo-700"
+                      : "bg-white border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+                  )}
+                >
+                  <Upload className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  <span>Import CSV</span>
+                  {pendingImportPros.length > 0 && (
+                    <span className="text-[11px] font-bold text-indigo-600 tabular-nums">
+                      ({pendingImportPros.length})
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('add_pro');
+                    setActiveRecId(null);
+                    setEditingProId(null);
+                    setSelectedFile(null);
+                    setNewPro({ ...initialNewProState });
+                    setPreviewUrl(null);
+                  }}
+                  className={cn(
+                    "px-4 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer",
+                    activeTab === 'add_pro'
+                      ? "bg-brand-blue text-white shadow-xs"
+                      : "bg-brand-navy hover:bg-brand-blue text-white shadow-xs"
+                  )}
+                >
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <span>Add Pro</span>
+                </button>
+              </div>
             </div>
-          </div>
-        ) : dashboardCategory === 'events' ? (
+          );
+        })() : dashboardCategory === 'events' ? (
           <div className="flex items-center gap-1 overflow-x-auto pb-2 no-scrollbar -mx-4 md:-mx-6 px-4 md:px-6">
             <div className="flex shrink-0 w-full min-w-max lg:w-auto gap-1 bg-slate-100 p-1.5 rounded-2xl">
               <button 
@@ -11260,1612 +11343,1486 @@ function AdminView({
         </div>
       )}
 
-      {dashboardCategory === 'pros' ? (
-        <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xl font-bold text-slate-900 font-display">
-              {activeTab === 'completed' ? 'Active Professionals' :
-               activeTab === 'add_pro' ? 'Add New Professional' :
-               activeTab === 'edit_pro' ? 'Edit Professional' :
-               activeTab === 'refused' ? 'Refused Recommendations' :
-               activeTab === 'import_csv' ? (pendingImportPros.length > 0 ? 'Review CSV Import' : 'Import via CSV') :
-               activeTab === 'google_places' ? 'Google Places Finder' :
-               'Review Recommendations'}
-            </h3>
-          </div>
+      {dashboardCategory === 'pros' ? (() => {
+        const recommendedTotal = completedPros.filter(p => p.is_recommended !== false).length;
+        const googleTotal = completedPros.filter(p => p.is_recommended === false).length;
+        const formFilledTotal = completedPros.filter(p => p.is_recommended !== false && p.has_filled_form).length;
+        const pendingRecs = recommendations.filter(r => r.status === 'pending' || !r.status);
+        const refusedRecs = recommendations.filter(r => r.status === 'refused');
+        const showOverviewStrip = activeTab === 'completed' || activeTab === 'recommendations' || activeTab === 'refused';
 
-          <div className="space-y-4">
-          {activeTab === 'google_places' && (
-            <React.Suspense
-              fallback={
-                <div className="bg-white rounded-3xl border border-slate-100 p-10 flex items-center justify-center gap-2 text-sm text-slate-500">
-                  <Loader2 className="w-5 h-5 animate-spin text-brand-blue" />
-                  <span>Loading Google Places Finder...</span>
-                </div>
-              }
-            >
-              <AdminGooglePlacesFinder
-                existingPros={completedPros}
-                existingCategories={existingCategories}
-                onProsImported={async () => {
-                  await fetchCompletedPros();
-                  if (onRefetchPros) await onRefetchPros();
-                }}
-                onStatusMessage={(nextMsg) => setMsg(nextMsg)}
-              />
-            </React.Suspense>
-          )}
-          {activeTab === 'import_csv' && (
-            <div className="animate-in fade-in slide-in-from-bottom-4 duration-500 w-full max-w-full overflow-hidden">
-              {pendingImportPros.length === 0 ? (
-                <div className="bg-white p-4 sm:p-8 rounded-2xl sm:rounded-[36px] border border-slate-100 shadow-xl space-y-6 sm:space-y-8 w-full max-w-full overflow-hidden">
-                  <div className="flex flex-col items-center justify-center p-5 sm:p-10 md:p-12 bg-indigo-50/30 rounded-2xl sm:rounded-[32px] border-2 border-dashed border-indigo-100 gap-4 sm:gap-6 text-center w-full">
-                    <div className="w-14 h-14 sm:w-20 sm:h-20 rounded-2xl sm:rounded-full bg-white border-2 sm:border-4 border-white shadow-md sm:shadow-xl flex items-center justify-center text-indigo-500">
-                      <FileText className="w-7 h-7 sm:w-10 sm:h-10" />
-                    </div>
-                    <div className="max-w-md space-y-1.5">
-                      <h4 className="text-lg sm:text-xl font-bold font-display text-slate-900">Import Professionals via CSV</h4>
-                      <p className="text-slate-500 text-xs sm:text-sm leading-relaxed">
-                        Drag & drop or select your CSV file (Google Maps export, Outscraper, Apify, Excel, etc.). 
-                        Delimiters and column headers are automatically detected.
-                      </p>
-                    </div>
-                    
-                    <div className="bg-white p-3.5 sm:p-4 rounded-xl sm:rounded-2xl border border-slate-100 text-left w-full max-w-lg space-y-2">
-                      <h5 className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Automatically Detected Fields</h5>
-                      <div className="flex flex-wrap gap-1.5 sm:gap-2">
-                        {[
-                          { label: 'Name / Contact', tip: 'name, fullname, nom...' },
-                          { label: 'Company Name', tip: 'title, company, business...' },
-                          { label: 'Category / Activity', tip: 'category, profession...' },
-                          { label: 'Phone', tip: 'phone, tel, mobile...' },
-                          { label: 'Email', tip: 'email, contact, mail...' },
-                          { label: 'Address / City', tip: 'location, address, formatted_address...' },
-                          { label: 'Website', tip: 'website, url, domain...' },
-                          { label: 'Rating / Score', tip: 'rating, score, total_score...' },
-                          { label: 'Description', tip: 'description, bio, summary...' }
-                        ].map(col => (
-                          <span key={col.label} title={col.tip} className="px-2 py-0.5 sm:px-2.5 sm:py-1 bg-slate-50 rounded-lg text-[11px] sm:text-xs font-medium text-slate-600 border border-slate-200">
-                            {col.label}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-
-                    <input 
-                      type="file"
-                      accept=".csv,text/csv,text/plain,application/vnd.ms-excel"
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0];
-                        if (!file) return;
-
-                        setIsImporting(true);
-                        try {
-                          const result = await parseProfessionalCSV(file);
-                          if (!result.rawRows || result.rawRows.length === 0) {
-                            setMsg({ type: 'error', text: 'The CSV file is empty or unreadable.' });
-                            return;
-                          }
-
-                          setCsvRawColumns(result.rawColumns);
-                          setCsvRawRows(result.rawRows);
-                          setCsvColumnMapping(result.detectedMapping);
-                          setPendingImportPros(result.pros);
-
-                          if (result.pros.length === 0) {
-                            setMsg({ type: 'error', text: 'No professionals detected. Please check columns or adjust mappings.' });
-                          } else {
-                            setMsg({ 
-                              type: 'success', 
-                              text: `${result.pros.length} professionals detected (delimiter: "${result.delimiter}"). Review details below.` 
-                            });
-                          }
-                        } catch (err: any) {
-                          console.error('Failed to parse CSV:', err);
-                          setMsg({ type: 'error', text: 'Error reading CSV: ' + err.message });
-                        } finally {
-                          setIsImporting(false);
-                          if (e.target) e.target.value = '';
-                        }
-                      }}
-                      className="hidden"
-                      id="csv-upload"
-                    />
-                    <label 
-                      htmlFor="csv-upload"
-                      className="w-full sm:w-auto px-6 sm:px-8 h-12 sm:h-14 bg-indigo-600 text-white rounded-xl sm:rounded-2xl font-bold text-xs sm:text-sm uppercase tracking-wider sm:tracking-widest shadow-xl shadow-indigo-500/20 hover:bg-indigo-700 transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-95"
-                    >
-                      {isImporting ? <Loader2 className="w-5 h-5 animate-spin" /> : <Upload className="w-5 h-5" />}
-                      Select CSV File
-                    </label>
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-4 sm:space-y-6 w-full max-w-full overflow-hidden">
-                  {/* Top Bar */}
-                  <div className="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-[32px] border border-slate-100 shadow-sm flex flex-col md:flex-row md:items-center md:justify-between gap-4 w-full max-w-full overflow-hidden">
-                    <div className="flex items-center gap-3 sm:gap-4 min-w-0">
-                      <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-indigo-50 flex items-center justify-center text-indigo-500 shrink-0">
-                        <Database className="w-5 h-5 sm:w-6 sm:h-6" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <h4 className="font-bold text-slate-900 text-base sm:text-lg">
-                            {pendingImportPros.length} Professionals Ready
-                          </h4>
-                          <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 text-[10px] sm:text-xs font-bold rounded-full border border-emerald-200">
-                            CSV Loaded
-                          </span>
-                        </div>
-                        <p className="text-[11px] sm:text-xs text-slate-500 font-medium mt-0.5">
-                          Add one-by-one with "Add", or import all at once. Edit any details before saving.
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full md:w-auto shrink-0">
-                      <button
-                        onClick={() => setShowColumnMapper(!showColumnMapper)}
-                        className={`h-10 sm:h-11 px-3.5 sm:px-4 rounded-xl text-xs font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-2 border ${
-                          showColumnMapper
-                            ? 'bg-indigo-50 border-indigo-200 text-indigo-700'
-                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                        }`}
-                      >
-                        <SlidersHorizontal className="w-3.5 h-3.5" />
-                        <span>{showColumnMapper ? 'Hide Mapping' : 'Adjust Columns'}</span>
-                      </button>
-                      <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto">
-                        <button 
-                          onClick={() => {
-                            setPendingImportPros([]);
-                            setCsvRawColumns([]);
-                            setCsvRawRows([]);
-                            setCsvColumnMapping({});
-                            setShowColumnMapper(false);
-                          }}
-                          className="h-10 sm:h-11 px-3 sm:px-4 rounded-xl text-xs font-bold uppercase tracking-wider text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-all flex items-center justify-center border border-slate-200 sm:border-transparent"
-                        >
-                          Cancel
-                        </button>
-                        <button 
-                          onClick={async () => {
-                            setIsImporting(true);
-                            try {
-                              await proService.bulkCreateProfessionals(pendingImportPros);
-                              setMsg({ type: 'success', text: `Successfully imported ${pendingImportPros.length} professionals!` });
-                              setPendingImportPros([]);
-                              setCsvRawColumns([]);
-                              setCsvRawRows([]);
-                              setCsvColumnMapping({});
-                              if (onRefetchPros) await onRefetchPros();
-                              setActiveTab('completed');
-                            } catch (err: any) {
-                              setMsg({ type: 'error', text: 'Import failed: ' + err.message });
-                            } finally {
-                              setIsImporting(false);
-                            }
-                          }}
-                          disabled={isImporting || pendingImportPros.length === 0}
-                          className="h-10 sm:h-11 px-4 sm:px-6 bg-indigo-600 text-white rounded-xl font-bold text-xs uppercase tracking-wider shadow-lg shadow-indigo-500/20 hover:bg-indigo-700 transition-all disabled:opacity-50 flex items-center justify-center gap-2 active:scale-95"
-                        >
-                          {isImporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
-                          <span>Import All ({pendingImportPros.length})</span>
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Column Mapper Panel */}
-                  {showColumnMapper && (
-                    <div className="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-[32px] border border-indigo-100 shadow-lg animate-in fade-in slide-in-from-top-2 duration-300 space-y-4 sm:space-y-6 w-full max-w-full overflow-hidden">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-4 pb-3 sm:pb-4 border-b border-slate-100">
-                        <div>
-                          <h5 className="font-bold text-slate-900 text-sm sm:text-base flex items-center gap-2">
-                            <SlidersHorizontal className="w-4 h-4 text-indigo-600" />
-                            CSV Column Mapping
-                          </h5>
-                          <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5">
-                            Match each field with the corresponding column from your CSV file. Data updates immediately.
-                          </p>
-                        </div>
-                        <span className="text-[10px] sm:text-xs font-medium text-slate-400 shrink-0">
-                          {csvRawColumns.length} columns found in CSV
-                        </span>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4">
-                        {[
-                          { field: 'name', label: 'Full Name / Contact' },
-                          { field: 'company_name', label: 'Company / Business Name' },
-                          { field: 'category', label: 'Category / Profession' },
-                          { field: 'phone', label: 'Phone' },
-                          { field: 'email', label: 'Email' },
-                          { field: 'location', label: 'Address / City' },
-                          { field: 'website', label: 'Website' },
-                          { field: 'description', label: 'Description / Bio' },
-                          { field: 'rating', label: 'Rating / Score' },
-                          { field: 'languages', label: 'Languages' }
-                        ].map(({ field, label }) => {
-                          const currentVal = csvColumnMapping[field] || '';
-                          return (
-                            <div key={field} className="bg-slate-50/70 p-3 sm:p-3.5 rounded-xl sm:rounded-2xl border border-slate-100 space-y-1 sm:space-y-1.5 min-w-0">
-                              <div className="flex items-center justify-between gap-2">
-                                <label className="text-[10px] sm:text-[11px] font-bold text-slate-700 tracking-wide truncate">{label}</label>
-                                {currentVal && (
-                                  <span className="text-[9px] sm:text-[10px] text-emerald-600 font-semibold flex items-center gap-1 shrink-0">
-                                    <CheckCircle2 className="w-3 h-3" /> Mapped
-                                  </span>
-                                )}
-                              </div>
-                              <select
-                                value={currentVal}
-                                onChange={(e) => handleUpdateColumnMapping(field, e.target.value)}
-                                className="w-full h-9 sm:h-10 bg-white border border-slate-200 rounded-lg sm:rounded-xl px-2.5 sm:px-3 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 truncate"
-                              >
-                                <option value="">-- Ignore / Unmapped --</option>
-                                {csvRawColumns.map((col) => (
-                                  <option key={col} value={col}>
-                                    {col}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Cards List */}
-                  <div className="grid gap-3 sm:gap-4 w-full max-w-full">
-                    {pendingImportPros.map((pro, idx) => (
-                      <div 
-                        key={idx} 
-                        className="bg-white p-3.5 sm:p-5 rounded-2xl sm:rounded-[28px] border border-slate-100 shadow-sm hover:border-indigo-200 transition-all flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 w-full max-w-full overflow-hidden"
-                      >
-                        <div className="flex items-start gap-3 sm:gap-4 min-w-0 w-full overflow-hidden">
-                          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-indigo-50/70 border border-indigo-100 flex items-center justify-center text-indigo-600 shrink-0 mt-0.5">
-                            {pro.company_name ? <Building2 className="w-5 h-5 sm:w-6 sm:h-6" /> : <User className="w-5 h-5 sm:w-6 sm:h-6" />}
-                          </div>
-                          <div className="min-w-0 space-y-1.5 flex-1 w-full overflow-hidden">
-                            <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
-                              <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-                                <h5 className="font-bold text-slate-900 text-sm sm:text-base leading-snug break-words">
-                                  {pro.name || pro.company_name || 'Unnamed Professional'}
-                                </h5>
-                                {pro.company_name && pro.name && pro.company_name !== pro.name && (
-                                  <span className="text-[11px] sm:text-xs text-slate-500 font-medium break-words">
-                                    ({pro.company_name})
-                                  </span>
-                                )}
-                              </div>
-                              <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-                                {pro.category && (
-                                  <span className="px-2 py-0.5 bg-indigo-50 text-indigo-700 text-[10px] sm:text-[11px] font-bold rounded-lg border border-indigo-100 whitespace-nowrap">
-                                    {pro.category}
-                                  </span>
-                                )}
-                                {pro.rating > 0 && (
-                                  <span className="flex items-center gap-1 text-[10px] sm:text-[11px] font-bold text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded-lg border border-amber-200 whitespace-nowrap">
-                                    <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
-                                    {pro.rating}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px] sm:text-xs text-slate-500 pt-0.5 w-full">
-                              {pro.location && (
-                                <div className="flex items-center gap-1.5 min-w-0 text-slate-600">
-                                  <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                                  <span className="truncate">{pro.location}</span>
-                                </div>
-                              )}
-                              {pro.phone && (
-                                <div className="flex items-center gap-1.5 min-w-0 text-slate-600">
-                                  <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                                  <span className="truncate">{pro.phone}</span>
-                                </div>
-                              )}
-                              {pro.email && (
-                                <div className="flex items-center gap-1.5 min-w-0 text-slate-600">
-                                  <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                                  <span className="truncate">{pro.email}</span>
-                                </div>
-                              )}
-                              {pro.website && (
-                                <div className="flex items-center gap-1.5 min-w-0 text-slate-600">
-                                  <Globe className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                                  <a 
-                                    href={pro.website.startsWith('http') ? pro.website : `https://${pro.website}`} 
-                                    target="_blank" 
-                                    rel="noreferrer" 
-                                    className="text-indigo-600 hover:underline truncate"
-                                  >
-                                    {pro.website.replace(/^https?:\/\//, '')}
-                                  </a>
-                                </div>
-                              )}
-                            </div>
-
-                            {pro.description && (
-                              <p className="text-[11px] sm:text-xs text-slate-500 line-clamp-2 italic break-words pt-0.5">
-                                {pro.description}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                        
-                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-2.5 border-t border-slate-100 w-full md:flex md:w-auto md:border-t-0 md:pt-0 shrink-0">
-                          <button 
-                            onClick={() => handleImportSinglePro(pro, idx)}
-                            disabled={importingSingleIndex !== null || isImporting}
-                            className="h-9 sm:h-10 px-3.5 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 transition-all flex items-center justify-center gap-1.5 text-xs font-bold uppercase tracking-wider shadow-md shadow-emerald-500/10 active:scale-95 disabled:opacity-50"
-                            title="Add this professional to the directory"
-                          >
-                            {importingSingleIndex === idx ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <Check className="w-3.5 h-3.5" />
-                            )}
-                            <span>Add</span>
-                          </button>
-                          <div className="grid grid-cols-2 gap-2 w-full sm:w-auto">
-                            <button 
-                              onClick={() => {
-                                setEditingImportIndex(idx);
-                                setNewPro({
-                                  ...pro,
-                                  categories: pro.category ? pro.category.split(',').map((s: any) => s.trim()) : [],
-                                  bio: pro.description || pro.bio || '',
-                                  languages: pro.languages || [],
-                                  rating: pro.rating || 0,
-                                  lat: pro.lat || 0,
-                                  lng: pro.lng || 0
-                                });
-                              }}
-                              className="h-9 sm:h-10 px-3 rounded-xl bg-slate-50 text-slate-700 hover:bg-indigo-50 hover:text-indigo-600 transition-all flex items-center justify-center gap-1.5 text-xs font-semibold active:scale-95 border border-slate-200/60"
-                              title="Edit"
-                            >
-                              <Edit2 className="w-3.5 h-3.5 text-indigo-500" />
-                              <span>Edit</span>
-                            </button>
-                            <button 
-                              onClick={() => {
-                                setPendingImportPros(prev => prev.filter((_, i) => i !== idx));
-                              }}
-                              className="h-9 sm:h-10 px-3 rounded-xl bg-slate-50 text-slate-700 hover:bg-rose-50 hover:text-rose-600 transition-all flex items-center justify-center gap-1.5 text-xs font-semibold active:scale-95 border border-slate-200/60"
-                              title="Delete"
-                            >
-                              <Trash2 className="w-3.5 h-3.5 text-rose-500" />
-                              <span>Delete</span>
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Edit Modal */}
-                  {editingImportIndex !== null && (
-                    <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-300">
-                      <div className="bg-white w-full sm:max-w-3xl max-h-[88vh] sm:max-h-[90vh] overflow-y-auto rounded-t-[28px] sm:rounded-[40px] p-5 sm:p-8 shadow-2xl space-y-5 sm:space-y-6 animate-in slide-in-from-bottom sm:zoom-in-95 duration-300 no-scrollbar">
-                        <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                          <h4 className="text-base sm:text-xl font-bold text-slate-900">Edit Professional</h4>
-                          <button onClick={() => setEditingImportIndex(null)} className="p-1.5 hover:bg-slate-100 rounded-full transition-colors text-slate-400 hover:text-slate-600">
-                            <X className="w-5 h-5" />
-                          </button>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-5">
-                          <div className="space-y-1">
-                            <label className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Full Name / Contact</label>
-                            <input 
-                              value={newPro.name}
-                              onChange={e => setNewPro({...newPro, name: e.target.value})}
-                              className="w-full h-11 sm:h-12 bg-slate-50 border border-slate-100 rounded-xl sm:rounded-2xl px-3.5 sm:px-4 text-xs sm:text-sm font-medium text-slate-900"
-                              placeholder="e.g. Dr. John Doe"
-                            />
-                          </div>
-                          <div className="space-y-1">
-                            <label className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Company / Business Name</label>
-                            <input 
-                              value={newPro.company_name}
-                              onChange={e => setNewPro({...newPro, company_name: e.target.value})}
-                              className="w-full h-11 sm:h-12 bg-slate-50 border border-slate-100 rounded-xl sm:rounded-2xl px-3.5 sm:px-4 text-xs sm:text-sm font-medium text-slate-900"
-                              placeholder="e.g. Wellness Clinic"
-                            />
-                          </div>
-                          <div className="space-y-1">
-                            <label className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Category</label>
-                            <CategorySelector 
-                              categories={newPro.categories || []}
-                              onChange={cats => setNewPro({ ...newPro, categories: cats, category: cats.join(', ') })}
-                              primaryColorClass="indigo-600"
-                              ringColorClass="focus-within:ring-indigo-500/20"
-                              borderColorClass="border-indigo-600"
-                              tagBgClass="bg-indigo-600/10 text-indigo-800"
-                              existingCategories={existingCategories}
-                              categoryUsageCounts={categoryUsageCounts}
-                            />
-                          </div>
-                          <div className="space-y-1">
-                            <label className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Location / Address</label>
-                            <AddressAutocomplete 
-                              value={newPro.location}
-                              onChange={val => setNewPro({...newPro, location: val})}
-                              onSelect={(loc, lat, lng) => setNewPro({...newPro, location: loc, lat, lng})}
-                            />
-                          </div>
-                          <div className="space-y-1">
-                            <label className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Phone</label>
-                            <input 
-                              value={newPro.phone || ''}
-                              onChange={e => setNewPro({...newPro, phone: e.target.value})}
-                              className="w-full h-11 sm:h-12 bg-slate-50 border border-slate-100 rounded-xl sm:rounded-2xl px-3.5 sm:px-4 text-xs sm:text-sm font-medium text-slate-900"
-                              placeholder="+34 600 000 000"
-                            />
-                          </div>
-                          <div className="space-y-1">
-                            <label className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Email</label>
-                            <input 
-                              value={newPro.email || ''}
-                              onChange={e => setNewPro({...newPro, email: e.target.value})}
-                              className="w-full h-11 sm:h-12 bg-slate-50 border border-slate-100 rounded-xl sm:rounded-2xl px-3.5 sm:px-4 text-xs sm:text-sm font-medium text-slate-900"
-                              placeholder="contact@example.com"
-                            />
-                          </div>
-                          <div className="space-y-1">
-                            <label className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Website</label>
-                            <input 
-                              value={newPro.website || ''}
-                              onChange={e => setNewPro({...newPro, website: e.target.value})}
-                              className="w-full h-11 sm:h-12 bg-slate-50 border border-slate-100 rounded-xl sm:rounded-2xl px-3.5 sm:px-4 text-xs sm:text-sm font-medium text-slate-900"
-                              placeholder="https://example.com"
-                            />
-                          </div>
-                          <div className="space-y-1">
-                            <label className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Rating (out of 5)</label>
-                            <input 
-                              type="number"
-                              step="0.1"
-                              min="0"
-                              max="5"
-                              value={newPro.rating ?? ''}
-                              onChange={e => setNewPro({...newPro, rating: parseFloat(e.target.value) || 0})}
-                              className="w-full h-11 sm:h-12 bg-slate-50 border border-slate-100 rounded-xl sm:rounded-2xl px-3.5 sm:px-4 text-xs sm:text-sm font-medium text-slate-900"
-                              placeholder="4.8"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="space-y-1">
-                          <label className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Bio / Description</label>
-                          <textarea 
-                            value={newPro.bio}
-                            onChange={e => setNewPro({...newPro, bio: e.target.value})}
-                            className="w-full h-24 sm:h-32 bg-slate-50 border border-slate-100 rounded-xl sm:rounded-2xl p-3.5 sm:p-4 text-xs sm:text-sm font-medium text-slate-900 resize-none"
-                            placeholder="Description or summary of services..."
-                          />
-                        </div>
-
-                        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 sm:gap-3 pt-2 sm:pt-4 border-t border-slate-100">
-                          <button 
-                            onClick={() => setEditingImportIndex(null)}
-                            className="w-full sm:w-auto px-5 h-11 sm:h-12 rounded-xl sm:rounded-2xl font-bold text-xs uppercase tracking-wider text-slate-500 hover:bg-slate-50 transition-all flex items-center justify-center border border-slate-200 sm:border-transparent"
-                          >
-                            Cancel
-                          </button>
-                          <button 
-                            onClick={() => {
-                              const updated = [...pendingImportPros];
-                              updated[editingImportIndex] = { ...newPro };
-                              setPendingImportPros(updated);
-                              setEditingImportIndex(null);
-                              setMsg({ type: 'success', text: 'Professional updated in pending list.' });
-                            }}
-                            className="w-full sm:w-auto px-6 h-11 sm:h-12 bg-slate-100 text-slate-700 hover:bg-slate-200 rounded-xl sm:rounded-2xl font-bold text-xs uppercase tracking-wider transition-all active:scale-95 flex items-center justify-center"
-                          >
-                            Save for Later
-                          </button>
-                          <button 
-                            onClick={async () => {
-                              const proToSave = { ...newPro };
-                              const idxToRemove = editingImportIndex;
-                              setEditingImportIndex(null);
-                              await handleImportSinglePro(proToSave, idxToRemove);
-                            }}
-                            disabled={importingSingleIndex !== null}
-                            className="w-full sm:w-auto px-6 h-11 sm:h-12 bg-emerald-600 text-white hover:bg-emerald-700 rounded-xl sm:rounded-2xl font-bold text-xs sm:text-sm uppercase tracking-wider shadow-lg shadow-emerald-500/20 transition-all active:scale-95 flex items-center justify-center gap-2"
-                          >
-                            <Check className="w-4 h-4" />
-                            <span>Save & Add to Directory</span>
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
-          {activeTab === 'recommendations' && (
-            <div className="space-y-4 animate-in fade-in slide-in-from-bottom-4 duration-500">
-              {loading ? (
-                <div className="flex justify-center py-12">
-                  <div className="w-8 h-8 border-4 border-brand-blue border-t-transparent rounded-full animate-spin" />
-                </div>
-              ) : (
-                <div className="space-y-8">
-                  {recommendations.filter(r => r.status === 'pending' || !r.status).length === 0 ? (
-                    <div className="bg-slate-50 rounded-[32px] p-12 text-center border-2 border-dashed border-slate-200">
-                      <p className="text-slate-400 font-medium">No pending recommendations.</p>
-                    </div>
-                  ) : (
-                    recommendations
-                      .filter(r => r.status === 'pending' || !r.status)
-                      .map((rec) => (
-                        <RecommendationItem 
-                          key={rec.id} 
-                          rec={rec} 
-                          onUpdate={fetchRecommendations} 
-                          onStartAdding={handleStartAdding}
-                        />
-                      ))
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
-          {activeTab === 'refused' && (
-            <div className="space-y-4 animate-in fade-in slide-in-from-bottom-4 duration-500">
-              {loading ? (
-                <div className="flex justify-center py-12">
-                  <div className="w-8 h-8 border-4 border-brand-blue border-t-transparent rounded-full animate-spin" />
-                </div>
-              ) : recommendations.filter(r => r.status === 'refused').length === 0 ? (
-                <div className="bg-slate-50 rounded-[32px] p-12 text-center border-2 border-dashed border-slate-200">
-                  <p className="text-slate-400 font-medium">No refused recommendations.</p>
-                </div>
-              ) : (
-                recommendations
-                  .filter(r => r.status === 'refused')
-                  .map((rec) => (
-                    <RecommendationItem 
-                      key={rec.id} 
-                      rec={rec} 
-                      onUpdate={fetchRecommendations} 
-                      onStartAdding={handleStartAdding}
-                    />
-                  ))
-              )}
-            </div>
-          )}
-
-          {activeTab === 'edit_pro' && (
-            <div className="animate-in fade-in slide-in-from-right-8 duration-500">
-              <div className="flex items-center justify-between mb-6">
-                <button 
+        const renderProForm = (mode: 'add' | 'edit') => {
+          const isEdit = mode === 'edit';
+          return (
+            <div className="space-y-4">
+              {/* Form Context Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <button
+                  type="button"
                   onClick={() => {
                     setActiveTab('completed');
                     setEditingProId(null);
+                    setActiveRecId(null);
+                    setSelectedFile(null);
                   }}
-                  className="flex items-center gap-2 text-slate-400 hover:text-slate-600 font-bold text-xs uppercase tracking-widest transition-all"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 transition-colors cursor-pointer"
                 >
                   <ArrowLeft className="w-4 h-4" />
-                  Back to List
+                  <span>Back to Directory</span>
                 </button>
-                <div className="flex items-center gap-2 px-4 py-2 bg-amber-50 text-amber-600 rounded-full border border-amber-100">
-                  <Edit2 className="w-3.5 h-3.5" />
-                  <span className="text-[10px] font-bold uppercase tracking-widest">Editing Mode</span>
-                </div>
+                <span className="text-xs text-slate-500">
+                  {isEdit ? 'Editing existing profile' : activeRecId ? 'Creating profile from user recommendation' : 'New directory profile'}
+                </span>
               </div>
 
-              <form onSubmit={handleAddPro} className="bg-white p-5 md:p-8 rounded-[32px] md:rounded-[40px] border-2 border-amber-100 shadow-2xl space-y-6 md:space-y-8 relative overflow-hidden">
-                <div className="absolute top-0 left-0 w-full h-1.5 bg-amber-400" />
-                
-                <div className="flex flex-col items-center justify-center p-8 bg-slate-50/50 rounded-[32px] border border-dashed border-slate-200 gap-4">
-                  <div className="relative group">
-                    <div className="w-32 h-32 rounded-full bg-white border-4 border-white shadow-xl overflow-hidden flex items-center justify-center">
+              <form
+                onSubmit={handleAddPro}
+                className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden divide-y divide-slate-100"
+              >
+                {/* Section 1: Identity & Photo */}
+                <div className="p-5 sm:p-6 space-y-5">
+                  <div>
+                    <h4 className="text-sm font-semibold text-slate-900">1. Identity &amp; Photo</h4>
+                    <p className="text-xs text-slate-500 mt-0.5">Core profile information visible in search results.</p>
+                  </div>
+
+                  {/* Compact Horizontal Avatar Uploader */}
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-4 p-4 rounded-xl bg-slate-50/70 border border-slate-200/70">
+                    <div className="w-16 h-16 rounded-2xl bg-white border border-slate-200 overflow-hidden flex items-center justify-center shrink-0">
                       {previewUrl ? (
-                        <img src={previewUrl} alt="Preview" className="w-full h-full object-cover" />
+                        <img src={previewUrl} alt="Profile preview" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
                       ) : (
-                        <div className="flex flex-col items-center justify-center text-slate-300">
-                          <Camera className="w-10 h-10 mb-1" />
-                          <span className="text-[10px] font-semibold uppercase tracking-widest">No Image</span>
-                        </div>
+                        <Camera className="w-6 h-6 text-slate-300" />
                       )}
                     </div>
-                    <button 
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="absolute bottom-0 right-0 p-3 bg-amber-500 text-white rounded-full shadow-lg hover:bg-amber-600 transition-all active:scale-95"
-                    >
-                      <Camera className="w-5 h-5" />
-                    </button>
-                  </div>
-                  <div className="text-center">
-                    <h4 className="font-bold font-display text-slate-900 text-sm">Update Professional Image</h4>
-                    <p className="text-[10px] text-slate-400 font-medium mt-1">Leave blank to keep current photo</p>
-                  </div>
-                  <input 
-                    type="file"
-                    ref={fileInputRef}
-                    onChange={handleFileChange}
-                    accept="image/*"
-                    className="hidden"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-semibold uppercase tracking-widest text-slate-400 px-1">Full Name</label>
-                    <input 
-                      required
-                      value={newPro.name}
-                      onChange={e => setNewPro({...newPro, name: e.target.value})}
-                      className="w-full h-12 bg-slate-50 border border-slate-100 rounded-2xl px-4 font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/20 transition-all font-display text-sm"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-semibold uppercase tracking-widest text-slate-400 px-1">Company Name</label>
-                    <input 
-                      value={newPro.company_name}
-                      onChange={e => setNewPro({...newPro, company_name: e.target.value})}
-                      className="w-full h-12 bg-slate-50 border border-slate-100 rounded-2xl px-4 font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/20 transition-all font-display text-sm"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-semibold uppercase tracking-widest text-slate-400 px-1">Category (indicate one or more)</label>
-                    <CategorySelector 
-                      categories={newPro.categories || []}
-                      onChange={cats => setNewPro({ ...newPro, categories: cats, category: cats.join(', ') })}
-                      primaryColorClass="amber-500"
-                      ringColorClass="focus-within:ring-amber-500/20"
-                      borderColorClass="border-amber-500"
-                      tagBgClass="bg-amber-500/10 text-amber-800 border border-amber-500/10"
-                      existingCategories={existingCategories}
-                      categoryUsageCounts={categoryUsageCounts}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-semibold uppercase tracking-widest text-slate-400 px-1">Languages (comma separated)</label>
-                    <input 
-                      value={newPro.languages.join(', ')}
-                      onChange={e => setNewPro({...newPro, languages: e.target.value.split(',').map(s => s.trim())})}
-                      className="w-full h-12 bg-slate-50 border border-slate-100 rounded-2xl px-4 font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/20 transition-all font-display text-sm"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-semibold uppercase tracking-widest text-slate-400 px-1">Email</label>
-                    <input 
-                      type="email"
-                      value={newPro.email}
-                      onChange={e => setNewPro({...newPro, email: e.target.value})}
-                      className="w-full h-12 bg-slate-50 border border-slate-100 rounded-2xl px-4 font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/20 transition-all font-display text-sm"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-semibold uppercase tracking-widest text-slate-400 px-1">Phone</label>
-                    <input 
-                      type="tel"
-                      value={newPro.phone}
-                      onChange={e => setNewPro({...newPro, phone: e.target.value})}
-                      className="w-full h-12 bg-slate-50 border border-slate-100 rounded-2xl px-4 font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/20 transition-all font-display text-sm"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-semibold uppercase tracking-widest text-slate-400 px-1">WhatsApp</label>
-                    <input 
-                      type="tel"
-                      value={newPro.whatsapp || ''}
-                      onChange={e => setNewPro({...newPro, whatsapp: e.target.value})}
-                      placeholder="e.g. +34600000000"
-                      className="w-full h-12 bg-slate-50 border border-slate-100 rounded-2xl px-4 font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/20 transition-all font-display text-sm"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-semibold uppercase tracking-widest text-slate-400 px-1">Location Address</label>
-                    <AddressAutocomplete 
-                      value={newPro.location}
-                      onChange={val => setNewPro({...newPro, location: val, lat: 0, lng: 0})}
-                      onSelect={(location, lat, lng) => {
-                        setNewPro({...newPro, location, lat, lng});
-                      }}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-semibold uppercase tracking-widest text-slate-400 px-1">Website</label>
-                    <input 
-                      value={newPro.website}
-                      onChange={e => setNewPro({...newPro, website: e.target.value})}
-                      className="w-full h-12 bg-slate-50 border border-slate-100 rounded-2xl px-4 font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/20 transition-all font-display text-sm"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-semibold uppercase tracking-widest text-slate-400 px-1">Instagram (@handle)</label>
-                    <input 
-                      value={newPro.instagram}
-                      onChange={e => setNewPro({...newPro, instagram: e.target.value})}
-                      className="w-full h-12 bg-slate-50 border border-slate-100 rounded-2xl px-4 font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/20 transition-all font-display text-sm"
-                    />
-                  </div>
-                  <div className="space-y-1.5 font-display text-sm">
-                    <label className="text-[10px] font-semibold uppercase tracking-widest text-slate-400 px-1">Facebook (URL or username)</label>
-                    <input 
-                      value={newPro.facebook || ''}
-                      onChange={e => setNewPro({...newPro, facebook: e.target.value})}
-                      className="w-full h-12 bg-slate-50 border border-slate-100 rounded-2xl px-4 font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/20 transition-all font-display text-sm"
-                    />
-                  </div>
-                  <div className="md:col-span-2 p-5 bg-amber-500/5 rounded-2xl border border-amber-500/10 flex items-center justify-between gap-4 font-display text-sm">
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-slate-800 uppercase tracking-wide">Form Filled</label>
-                      <p className="text-[11px] text-slate-500 font-medium">Check this box if this professional has completed the onboarding/registration form.</p>
-                    </div>
-                    <label className="relative inline-flex items-center cursor-pointer">
-                      <input 
-                        type="checkbox" 
-                        checked={newPro.has_filled_form} 
-                        onChange={e => setNewPro({...newPro, has_filled_form: e.target.checked})}
-                        className="sr-only peer"
-                      />
-                      <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500"></div>
-                    </label>
-                  </div>
-                  <div className="md:col-span-2 p-5 bg-indigo-500/5 rounded-2xl border border-indigo-500/10 flex items-center justify-between gap-4 font-display text-sm">
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-slate-800 uppercase tracking-wide">Recommended Professional</label>
-                      <p className="text-[11px] text-slate-500 font-medium">If enabled, this pro will be prioritized in search results and marked as vetted.</p>
-                    </div>
-                    <label className="relative inline-flex items-center cursor-pointer">
-                      <input 
-                        type="checkbox" 
-                        checked={newPro.is_recommended ?? true} 
-                        onChange={e => setNewPro({...newPro, is_recommended: e.target.checked})}
-                        className="sr-only peer"
-                      />
-                      <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
-                    </label>
-                  </div>
-                </div>
-
-                <div className="space-y-4">
-                  <div className="flex flex-col gap-1 px-1">
-                    <div className="flex items-center gap-2">
-                      <div className="w-6 h-6 rounded-full bg-amber-500/10 flex items-center justify-center text-amber-500 shrink-0">
-                        <Sparkles className="w-3.5 h-3.5 fill-amber-500/20" />
-                      </div>
-                      <p className="text-[13px] font-bold text-slate-800 uppercase tracking-wide">
-                        Top Qualities
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <p className="text-sm font-semibold text-slate-800">
+                        {isEdit ? 'Profile photo' : 'Upload profile photo'}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        {isEdit ? 'Leave unchanged to keep the existing image.' : 'Square portrait or logo works best (JPG, PNG, WebP).'}
                       </p>
                     </div>
-                    <p className="text-xs text-slate-500 font-medium">
-                      Select up to 3 top qualities for this professional
-                    </p>
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="px-3.5 py-2 bg-white border border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{previewUrl ? 'Change photo' : 'Upload photo'}</span>
+                    </button>
+                    <input
+                      type="file"
+                      ref={fileInputRef}
+                      onChange={handleFileChange}
+                      accept="image/*"
+                      className="hidden"
+                    />
                   </div>
 
-                  <div className="flex flex-wrap gap-2">
-                    {QUALITY_CONFIGS.map(({ name, icon: Icon, iconColor }) => {
-                      const isSelected = (newPro.top_qualities || []).includes(name);
-                      return (
-                        <button
-                          key={name}
-                          type="button"
-                          onClick={() => {
-                            const current = newPro.top_qualities || [];
-                            if (isSelected) {
-                              setNewPro({ ...newPro, top_qualities: current.filter(q => q !== name) });
-                            } else {
-                              if (current.length < 3) {
-                                setNewPro({ ...newPro, top_qualities: [...current, name] });
-                              }
-                            }
-                          }}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border transition-all select-none bg-white cursor-pointer ${
-                            isSelected 
-                              ? 'border-slate-800 shadow-[0_2px_8px_rgba(15,23,42,0.04)] bg-slate-50' 
-                              : 'border-slate-200/70 hover:border-slate-300 hover:bg-slate-50/20'
-                          }`}
-                          style={{ touchAction: 'manipulation' }}
-                        >
-                          <Icon className={`w-3.5 h-3.5 shrink-0 ${iconColor}`} />
-                          <span className={`font-[system-ui] text-[11px] md:text-xs font-semibold tracking-tight whitespace-nowrap ${
-                            isSelected ? 'text-slate-900 font-bold' : 'text-slate-700'
-                          }`}>
-                            {name}
-                          </span>
-                          <div className={`w-3 h-3 rounded-full border flex items-center justify-center transition-all shrink-0 ${
-                            isSelected 
-                              ? 'bg-slate-900 border-slate-900 text-white' 
-                              : 'border-slate-200 bg-white'
-                          }`}>
-                            {isSelected && <Check className="w-2 h-2 stroke-[5]" />}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div className="flex items-center gap-1.5 text-xs text-slate-500 px-1 pt-1">
-                    <Info className="w-4 h-4 text-slate-400 shrink-0" />
-                    <span>You can select up to 3 qualities</span>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-700">Full Name *</label>
+                      <input
+                        required
+                        value={newPro.name}
+                        onChange={e => setNewPro({ ...newPro, name: e.target.value })}
+                        placeholder="e.g. Dr. Elena Martínez"
+                        className="w-full h-11 bg-white border border-slate-200 rounded-xl px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/15 transition-colors"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-700">Company / Practice</label>
+                      <input
+                        value={newPro.company_name}
+                        onChange={e => setNewPro({ ...newPro, company_name: e.target.value })}
+                        placeholder="e.g. Valencia Wellness Studio"
+                        className="w-full h-11 bg-white border border-slate-200 rounded-xl px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/15 transition-colors"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-700">Categories</label>
+                      <CategorySelector
+                        categories={newPro.categories || []}
+                        onChange={cats => setNewPro({ ...newPro, categories: cats, category: cats.join(', ') })}
+                        primaryColorClass={isEdit ? 'amber-500' : 'brand-blue'}
+                        ringColorClass={isEdit ? 'focus-within:ring-amber-500/20' : 'focus-within:ring-brand-blue/20'}
+                        borderColorClass={isEdit ? 'border-amber-500' : 'border-brand-blue'}
+                        tagBgClass={isEdit ? 'bg-amber-500/10 text-amber-800 border border-amber-500/10' : 'bg-brand-blue/10 text-brand-blue border border-brand-blue/10'}
+                        existingCategories={existingCategories}
+                        categoryUsageCounts={categoryUsageCounts}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-700">Languages (comma separated)</label>
+                      <input
+                        value={newPro.languages.join(', ')}
+                        onChange={e => setNewPro({ ...newPro, languages: e.target.value.split(',').map(s => s.trim()) })}
+                        placeholder="e.g. English, French, Spanish"
+                        className="w-full h-11 bg-white border border-slate-200 rounded-xl px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/15 transition-colors"
+                      />
+                    </div>
                   </div>
                 </div>
 
-                <div className="space-y-1.5">
-                  <label className="text-[10px] font-medium uppercase tracking-widest text-slate-400 px-1">About (Bio)</label>
-                  <textarea 
+                {/* Section 2: Contact & Location */}
+                <div className="p-5 sm:p-6 space-y-4">
+                  <div>
+                    <h4 className="text-sm font-semibold text-slate-900">2. Contact &amp; Online Presence</h4>
+                    <p className="text-xs text-slate-500 mt-0.5">Direct contact channels and map location.</p>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-700">Email</label>
+                      <input
+                        type="email"
+                        value={newPro.email}
+                        onChange={e => setNewPro({ ...newPro, email: e.target.value })}
+                        placeholder="contact@example.com"
+                        className="w-full h-11 bg-white border border-slate-200 rounded-xl px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/15 transition-colors"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-700">Phone</label>
+                      <input
+                        type="tel"
+                        value={newPro.phone}
+                        onChange={e => setNewPro({ ...newPro, phone: e.target.value })}
+                        placeholder="+34 600 000 000"
+                        className="w-full h-11 bg-white border border-slate-200 rounded-xl px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/15 transition-colors"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-700">WhatsApp</label>
+                      <input
+                        type="tel"
+                        value={newPro.whatsapp || ''}
+                        onChange={e => setNewPro({ ...newPro, whatsapp: e.target.value })}
+                        placeholder="+34 600 000 000"
+                        className="w-full h-11 bg-white border border-slate-200 rounded-xl px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/15 transition-colors"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-700">Location Address</label>
+                      <AddressAutocomplete
+                        value={newPro.location}
+                        onChange={val => setNewPro({ ...newPro, location: val, lat: 0, lng: 0 })}
+                        onSelect={(location, lat, lng) => {
+                          setNewPro({ ...newPro, location, lat, lng });
+                        }}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-700">Website</label>
+                      <input
+                        value={newPro.website}
+                        onChange={e => setNewPro({ ...newPro, website: e.target.value })}
+                        placeholder="https://example.com"
+                        className="w-full h-11 bg-white border border-slate-200 rounded-xl px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/15 transition-colors"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-semibold text-slate-700">Instagram</label>
+                        <input
+                          value={newPro.instagram}
+                          onChange={e => setNewPro({ ...newPro, instagram: e.target.value })}
+                          placeholder="@handle"
+                          className="w-full h-11 bg-white border border-slate-200 rounded-xl px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/15 transition-colors"
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-semibold text-slate-700">Facebook</label>
+                        <input
+                          value={newPro.facebook || ''}
+                          onChange={e => setNewPro({ ...newPro, facebook: e.target.value })}
+                          placeholder="URL or username"
+                          className="w-full h-11 bg-white border border-slate-200 rounded-xl px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/15 transition-colors"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Section 3: Directory Status & Top Qualities */}
+                <div className="p-5 sm:p-6 space-y-5">
+                  <div>
+                    <h4 className="text-sm font-semibold text-slate-900">3. Status &amp; Top Qualities</h4>
+                    <p className="text-xs text-slate-500 mt-0.5">Control visibility tier and highlight up to 3 standout strengths.</p>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div className="p-4 rounded-xl bg-slate-50/70 border border-slate-200/70 flex items-center justify-between gap-4">
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-slate-900">Onboarding form completed</p>
+                        <p className="text-xs text-slate-500 mt-0.5">Pro has submitted their verification details.</p>
+                      </div>
+                      <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                        <input
+                          type="checkbox"
+                          checked={newPro.has_filled_form}
+                          onChange={e => setNewPro({ ...newPro, has_filled_form: e.target.checked })}
+                          className="sr-only peer"
+                        />
+                        <div className="w-11 h-6 bg-slate-200 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600" />
+                      </label>
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-slate-50/70 border border-slate-200/70 flex items-center justify-between gap-4">
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-slate-900">Recommended / vetted pro</p>
+                        <p className="text-xs text-slate-500 mt-0.5">Prioritized in search over Google-imported listings.</p>
+                      </div>
+                      <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                        <input
+                          type="checkbox"
+                          checked={newPro.is_recommended ?? true}
+                          onChange={e => setNewPro({ ...newPro, is_recommended: e.target.checked })}
+                          className="sr-only peer"
+                        />
+                        <div className="w-11 h-6 bg-slate-200 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-brand-blue" />
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-slate-700">Top Qualities</span>
+                      <span className="text-xs text-slate-500 tabular-nums">
+                        {(newPro.top_qualities || []).length} / 3 selected
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {QUALITY_CONFIGS.map(({ name, icon: Icon, iconColor }) => {
+                        const isSelected = (newPro.top_qualities || []).includes(name);
+                        const atLimit = !isSelected && (newPro.top_qualities || []).length >= 3;
+                        return (
+                          <button
+                            key={name}
+                            type="button"
+                            disabled={atLimit}
+                            onClick={() => {
+                              const current = newPro.top_qualities || [];
+                              if (isSelected) {
+                                setNewPro({ ...newPro, top_qualities: current.filter(q => q !== name) });
+                              } else if (current.length < 3) {
+                                setNewPro({ ...newPro, top_qualities: [...current, name] });
+                              }
+                            }}
+                            className={cn(
+                              "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors select-none cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed",
+                              isSelected
+                                ? "border-brand-navy bg-brand-navy text-white"
+                                : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+                            )}
+                            style={{ touchAction: 'manipulation' }}
+                          >
+                            <Icon className={cn("w-3.5 h-3.5 shrink-0", isSelected ? "text-white" : iconColor)} />
+                            <span className="whitespace-nowrap">{name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Section 4: Biography */}
+                <div className="p-5 sm:p-6 space-y-3">
+                  <div>
+                    <h4 className="text-sm font-semibold text-slate-900">4. About / Biography</h4>
+                    <p className="text-xs text-slate-500 mt-0.5">Short overview shown on the professional&apos;s public profile.</p>
+                  </div>
+                  <textarea
                     value={newPro.bio}
-                    onChange={e => setNewPro({...newPro, bio: e.target.value})}
-                    className="w-full h-32 bg-slate-50 border border-slate-100 rounded-2xl p-4 font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/20 transition-all resize-none font-display text-sm leading-relaxed"
+                    onChange={e => setNewPro({ ...newPro, bio: e.target.value })}
+                    placeholder="Describe specialties, experience, and what makes this professional great for expats..."
+                    className="w-full h-28 bg-white border border-slate-200 rounded-xl p-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/15 transition-colors resize-none leading-relaxed"
                   />
                 </div>
 
-                <div className="flex flex-col gap-3 pt-4">
-                  <div className="grid grid-cols-2 gap-4">
-                    <button 
-                      type="submit"
-                      disabled={isSubmitting}
-                      className="h-14 bg-amber-500 text-white rounded-2xl font-bold uppercase tracking-wider shadow-lg shadow-amber-500/20 hover:bg-amber-600 transition-all disabled:opacity-50 flex items-center justify-center gap-2 active:scale-[0.98] text-xs"
-                    >
-                      {isSubmitting ? (
-                        <Loader2 className="w-5 h-5 animate-spin" />
-                      ) : (
-                        <>
-                          <Check className="w-4 h-4" />
-                          Save Changes
-                        </>
-                      )}
-                    </button>
+                {/* Action Footer */}
+                <div className="px-5 sm:px-6 py-4 bg-slate-50/60 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    {isEdit && (
+                      <button
+                        type="button"
+                        disabled={isSubmitting}
+                        onClick={initiateDelete}
+                        className="w-full sm:w-auto px-3.5 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition-colors inline-flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete profile</span>
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-end gap-2.5">
                     <button
                       type="button"
                       disabled={isSubmitting}
                       onClick={() => {
                         setActiveTab('completed');
                         setEditingProId(null);
+                        setActiveRecId(null);
                       }}
-                      className="h-14 bg-slate-100 text-slate-600 rounded-2xl font-bold uppercase tracking-wider hover:bg-slate-200 transition-all disabled:opacity-50 flex items-center justify-center gap-2 active:scale-[0.98] text-xs"
+                      className="px-4 py-2.5 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 rounded-xl text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer"
                     >
                       Cancel
                     </button>
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={isSubmitting}
-                    onClick={initiateDelete}
-                    className="w-full h-14 bg-rose-50 text-rose-600 rounded-2xl font-bold uppercase tracking-wider hover:bg-rose-100 transition-all disabled:opacity-50 flex items-center justify-center gap-2 active:scale-[0.98] text-xs mt-2"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                    Delete Professional Profile
-                  </button>
-                </div>
-              </form>
-            </div>
-          )}
-
-          {activeTab === 'add_pro' && (
-            <div className="animate-in fade-in zoom-in-95 duration-300">
-              <form onSubmit={handleAddPro} className="bg-white p-5 md:p-8 rounded-[32px] md:rounded-[40px] border border-slate-100 shadow-xl space-y-6 md:space-y-8">
-                <div className="flex flex-col items-center justify-center p-6 bg-slate-50 rounded-[32px] border border-dashed border-slate-200 gap-4">
-                  <div className="relative group">
-                    <div className="w-32 h-32 rounded-full bg-white border-4 border-white shadow-xl overflow-hidden flex items-center justify-center">
-                      {previewUrl ? (
-                        <img src={previewUrl} alt="Preview" className="w-full h-full object-cover" />
-                      ) : (
-                        <div className="flex flex-col items-center justify-center text-slate-300">
-                          <Camera className="w-10 h-10 mb-1" />
-                          <span className="text-[10px] font-semibold uppercase tracking-widest">No Image</span>
-                        </div>
-                      )}
-                    </div>
-                    <button 
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="absolute bottom-0 right-0 p-3 bg-brand-blue text-white rounded-full shadow-lg hover:bg-brand-navy transition-all active:scale-95"
+                    <button
+                      type="submit"
+                      disabled={isSubmitting}
+                      className="px-5 py-2.5 bg-brand-navy hover:bg-brand-blue text-white rounded-xl text-xs font-semibold transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-2 cursor-pointer"
                     >
-                      <Plus className="w-5 h-5" />
+                      {isSubmitting ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : isEdit ? (
+                        <>
+                          <Check className="w-4 h-4" />
+                          <span>Save Changes</span>
+                        </>
+                      ) : (
+                        <>
+                          <Plus className="w-4 h-4" />
+                          <span>Add Professional</span>
+                        </>
+                      )}
                     </button>
                   </div>
-                  <div className="text-center">
-                    <h4 className="font-semibold font-display text-brand-navy text-sm uppercase tracking-widest">Profile Photo</h4>
-                    <p className="text-[10px] text-slate-400 font-medium uppercase tracking-tight">Click the button to upload a file</p>
-                  </div>
-                  <input 
-                    type="file"
-                    ref={fileInputRef}
-                    onChange={handleFileChange}
-                    accept="image/*"
-                    className="hidden"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-semibold uppercase tracking-widest text-slate-400 px-1">Full Name</label>
-                    <input 
-                      required
-                      value={newPro.name}
-                      onChange={e => setNewPro({...newPro, name: e.target.value})}
-                      placeholder=""
-                      className="w-full h-12 bg-slate-50 border border-slate-100 rounded-2xl px-4 font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-blue/20 transition-all font-display text-sm"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-semibold uppercase tracking-widest text-slate-400 px-1">Company Name</label>
-                    <input 
-                      value={newPro.company_name}
-                      onChange={e => setNewPro({...newPro, company_name: e.target.value})}
-                      placeholder=""
-                      className="w-full h-12 bg-slate-50 border border-slate-100 rounded-2xl px-4 font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-blue/20 transition-all font-display text-sm"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-semibold uppercase tracking-widest text-slate-400 px-1">Category (indicate one or more)</label>
-                    <CategorySelector 
-                      categories={newPro.categories || []}
-                      onChange={cats => setNewPro({ ...newPro, categories: cats, category: cats.join(', ') })}
-                      primaryColorClass="brand-blue"
-                      ringColorClass="focus-within:ring-brand-blue/20"
-                      borderColorClass="border-brand-blue"
-                      tagBgClass="bg-brand-blue/10 text-brand-blue border border-brand-blue/10"
-                      existingCategories={existingCategories}
-                      categoryUsageCounts={categoryUsageCounts}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-semibold uppercase tracking-widest text-slate-400 px-1">Languages (comma separated)</label>
-                    <input 
-                      value={newPro.languages.join(', ')}
-                      onChange={e => setNewPro({...newPro, languages: e.target.value.split(',').map(s => s.trim())})}
-                      placeholder="e.g. English, French, Spanish"
-                      className="w-full h-12 bg-slate-50 border border-slate-100 rounded-2xl px-4 font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-blue/20 transition-all font-display text-sm"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-semibold uppercase tracking-widest text-slate-400 px-1">Email</label>
-                    <input 
-                      type="email"
-                      value={newPro.email}
-                      onChange={e => setNewPro({...newPro, email: e.target.value})}
-                      placeholder=""
-                      className="w-full h-12 bg-slate-50 border border-slate-100 rounded-2xl px-4 font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-blue/20 transition-all font-display text-sm"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-semibold uppercase tracking-widest text-slate-400 px-1">Phone</label>
-                    <input 
-                      type="tel"
-                      value={newPro.phone}
-                      onChange={e => setNewPro({...newPro, phone: e.target.value})}
-                      placeholder=""
-                      className="w-full h-12 bg-slate-50 border border-slate-100 rounded-2xl px-4 font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-blue/20 transition-all font-display text-sm"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-semibold uppercase tracking-widest text-slate-400 px-1">WhatsApp</label>
-                    <input 
-                      type="tel"
-                      value={newPro.whatsapp || ''}
-                      onChange={e => setNewPro({...newPro, whatsapp: e.target.value})}
-                      placeholder="e.g. +34600000000"
-                      className="w-full h-12 bg-slate-50 border border-slate-100 rounded-2xl px-4 font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-blue/20 transition-all font-display text-sm"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-semibold uppercase tracking-widest text-slate-400 px-1">Location Address</label>
-                    <AddressAutocomplete 
-                      value={newPro.location}
-                      onChange={val => setNewPro({...newPro, location: val, lat: 0, lng: 0})}
-                      onSelect={(location, lat, lng) => {
-                        setNewPro({...newPro, location, lat, lng});
-                      }}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-semibold uppercase tracking-widest text-slate-400 px-1">Website</label>
-                    <input 
-                      value={newPro.website}
-                      onChange={e => setNewPro({...newPro, website: e.target.value})}
-                      placeholder=""
-                      className="w-full h-12 bg-slate-50 border border-slate-100 rounded-2xl px-4 font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-blue/20 transition-all font-display text-sm"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-semibold uppercase tracking-widest text-slate-400 px-1">Instagram (@handle)</label>
-                    <input 
-                      value={newPro.instagram}
-                      onChange={e => setNewPro({...newPro, instagram: e.target.value})}
-                      placeholder=""
-                      className="w-full h-12 bg-slate-50 border border-slate-100 rounded-2xl px-4 font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-blue/20 transition-all font-display text-sm"
-                    />
-                  </div>
-                  <div className="space-y-1.5 font-display text-sm">
-                    <label className="text-[10px] font-semibold uppercase tracking-widest text-slate-400 px-1">Facebook (URL or username)</label>
-                    <input 
-                      value={newPro.facebook || ''}
-                      onChange={e => setNewPro({...newPro, facebook: e.target.value})}
-                      placeholder=""
-                      className="w-full h-12 bg-slate-50 border border-slate-100 rounded-2xl px-4 font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-blue/20 transition-all font-display text-sm"
-                    />
-                  </div>
-                  <div className="md:col-span-2 p-5 bg-brand-blue/5 rounded-2xl border border-brand-blue/10 flex items-center justify-between gap-4 font-display text-sm">
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-slate-800 uppercase tracking-wide">Form Filled</label>
-                      <p className="text-[11px] text-slate-500 font-medium">Check this box if this professional has completed the onboarding/registration form.</p>
-                    </div>
-                    <label className="relative inline-flex items-center cursor-pointer">
-                      <input 
-                        type="checkbox" 
-                        checked={newPro.has_filled_form} 
-                        onChange={e => setNewPro({...newPro, has_filled_form: e.target.checked})}
-                        className="sr-only peer"
-                      />
-                      <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-brand-blue"></div>
-                    </label>
-                  </div>
-                  <div className="md:col-span-2 p-5 bg-indigo-500/5 rounded-2xl border border-indigo-500/10 flex items-center justify-between gap-4 font-display text-sm">
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-slate-800 uppercase tracking-wide">Recommended Professional</label>
-                      <p className="text-[11px] text-slate-500 font-medium">If enabled, this pro will be prioritized in search results and marked as vetted.</p>
-                    </div>
-                    <label className="relative inline-flex items-center cursor-pointer">
-                      <input 
-                        type="checkbox" 
-                        checked={newPro.is_recommended ?? true} 
-                        onChange={e => setNewPro({...newPro, is_recommended: e.target.checked})}
-                        className="sr-only peer"
-                      />
-                      <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
-                    </label>
-                  </div>
-                </div>
-
-                <div className="space-y-4">
-                  <div className="flex flex-col gap-1 px-1">
-                    <div className="flex items-center gap-2">
-                      <div className="w-6 h-6 rounded-full bg-amber-500/10 flex items-center justify-center text-amber-500 shrink-0">
-                        <Sparkles className="w-3.5 h-3.5 fill-amber-500/20" />
-                      </div>
-                      <p className="text-[13px] font-bold text-slate-800 uppercase tracking-wide">
-                        Top Qualities
-                      </p>
-                    </div>
-                    <p className="text-xs text-slate-500 font-medium">
-                      Select up to 3 top qualities for this professional
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap gap-2">
-                    {QUALITY_CONFIGS.map(({ name, icon: Icon, iconColor }) => {
-                      const isSelected = (newPro.top_qualities || []).includes(name);
-                      return (
-                        <button
-                          key={name}
-                          type="button"
-                          onClick={() => {
-                            const current = newPro.top_qualities || [];
-                            if (isSelected) {
-                              setNewPro({ ...newPro, top_qualities: current.filter(q => q !== name) });
-                            } else {
-                              if (current.length < 3) {
-                                setNewPro({ ...newPro, top_qualities: [...current, name] });
-                              }
-                            }
-                          }}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border transition-all select-none bg-white cursor-pointer ${
-                            isSelected 
-                              ? 'border-slate-800 shadow-[0_2px_8px_rgba(15,23,42,0.04)] bg-slate-50' 
-                              : 'border-slate-200/70 hover:border-slate-300 hover:bg-slate-50/20'
-                          }`}
-                          style={{ touchAction: 'manipulation' }}
-                        >
-                          <Icon className={`w-3.5 h-3.5 shrink-0 ${iconColor}`} />
-                          <span className={`font-[system-ui] text-[11px] md:text-xs font-semibold tracking-tight whitespace-nowrap ${
-                            isSelected ? 'text-slate-900 font-bold' : 'text-slate-700'
-                          }`}>
-                            {name}
-                          </span>
-                          <div className={`w-3 h-3 rounded-full border flex items-center justify-center transition-all shrink-0 ${
-                            isSelected 
-                              ? 'bg-slate-900 border-slate-900 text-white' 
-                              : 'border-slate-200 bg-white'
-                          }`}>
-                            {isSelected && <Check className="w-2 h-2 stroke-[5]" />}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div className="flex items-center gap-1.5 text-xs text-slate-500 px-1 pt-1">
-                    <Info className="w-4 h-4 text-slate-400 shrink-0" />
-                    <span>You can select up to 3 qualities</span>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-[10px] font-medium uppercase tracking-widest text-slate-400 px-1">About (Bio)</label>
-                  <textarea 
-                    value={newPro.bio}
-                    onChange={e => setNewPro({...newPro, bio: e.target.value})}
-                    placeholder="Short professional biography..."
-                    className="w-full h-24 bg-slate-50 border border-slate-100 rounded-2xl p-4 font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-blue/20 transition-all resize-none font-display text-sm leading-relaxed"
-                  />
-                </div>
-
-                <div className="flex flex-col gap-3">
-                  <button 
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="w-full h-14 bg-brand-navy text-white rounded-2xl font-semibold uppercase tracking-wider shadow-lg shadow-brand-navy/10 hover:bg-brand-blue transition-all disabled:opacity-50 flex items-center justify-center gap-2 active:scale-[0.98] text-xs"
-                  >
-                    {isSubmitting ? (
-                      <Loader2 className="w-5 h-5 animate-spin" />
-                    ) : (
-                      <>
-                        <Plus className="w-4 h-4" />
-                        Add Professional to App
-                      </>
-                    )}
-                  </button>
                 </div>
               </form>
             </div>
-          )}
+          );
+        };
 
-          {activeTab === 'completed' && (() => {
-            const prosInActiveTab = completedPros.filter(pro =>
-              activeProFilter === 'recommended' ? pro.is_recommended !== false : pro.is_recommended === false
-            );
-
-            // Compute categories and counts for the active tab before search/category filtering
-            const tabCategoryCountMap = new globalThis.Map<string, number>();
-            prosInActiveTab.forEach(pro => {
-              getProNormalizedCategoriesList(pro).forEach(cat => {
-                tabCategoryCountMap.set(cat, (tabCategoryCountMap.get(cat) || 0) + 1);
-              });
-            });
-
-            const availableTabCategories = Array.from(tabCategoryCountMap.keys()).sort((a, b) => {
-              if (a === 'Uncategorized') return 1;
-              if (b === 'Uncategorized') return -1;
-              return a.localeCompare(b, undefined, { sensitivity: 'base' });
-            });
-
-            const effectiveSelectedCategory =
-              adminSelectedProCategory !== 'All' && !tabCategoryCountMap.has(adminSelectedProCategory)
-                ? 'All'
-                : adminSelectedProCategory;
-
-            const filteredCompletedPros = prosInActiveTab.filter(pro => {
-              if (effectiveSelectedCategory !== 'All') {
-                const proCats = getProNormalizedCategoriesList(pro);
-                if (!proCats.includes(effectiveSelectedCategory)) return false;
-              }
-
-              if (activeProSearchQuery.trim()) {
-                const q = activeProSearchQuery.toLowerCase().trim();
-                const nameStr = (pro.name || '').toLowerCase();
-                const companyStr = (pro.company_name || '').toLowerCase();
-                const catStr = (pro.category || '').toLowerCase();
-                const normCatStr = getProNormalizedCategoriesList(pro).join(' ').toLowerCase();
-                const bioStr = (pro.bio || '').toLowerCase();
-                const locStr = (pro.location || '').toLowerCase();
-                const phoneStr = (pro.phone || '').toLowerCase();
-                const emailStr = (pro.email || '').toLowerCase();
-
-                const matchesQuery = nameStr.includes(q) ||
-                  companyStr.includes(q) ||
-                  catStr.includes(q) ||
-                  normCatStr.includes(q) ||
-                  bioStr.includes(q) ||
-                  locStr.includes(q) ||
-                  phoneStr.includes(q) ||
-                  emailStr.includes(q);
-
-                if (!matchesQuery) return false;
-              }
-
-              return true;
-            });
-
-            const sortedCompletedPros = [...filteredCompletedPros].sort((a, b) => {
-              if (activeProSort === 'alphabet') {
-                return (a.name || '').localeCompare(b.name || '', 'fr', { sensitivity: 'base' });
-              } else {
-                const dateA = (a as any).created_at ? new Date((a as any).created_at).getTime() : 0;
-                const dateB = (b as any).created_at ? new Date((b as any).created_at).getTime() : 0;
-                return dateB - dateA; // newest first
-              }
-            });
-
-            // Group pros by normalized category for Category View
-            const groupedMap = new globalThis.Map<string, Professional[]>();
-            sortedCompletedPros.forEach(pro => {
-              const cats = effectiveSelectedCategory !== 'All'
-                ? [effectiveSelectedCategory]
-                : getProNormalizedCategoriesList(pro);
-              cats.forEach(cat => {
-                if (!groupedMap.has(cat)) groupedMap.set(cat, []);
-                groupedMap.get(cat)!.push(pro);
-              });
-            });
-
-            const categoryGroups = Array.from(groupedMap.entries())
-              .sort(([a], [b]) => {
-                if (a === 'Uncategorized') return 1;
-                if (b === 'Uncategorized') return -1;
-                return a.localeCompare(b, undefined, { sensitivity: 'base' });
-              })
-              .map(([categoryName, prosList]) => ({ categoryName, prosList }));
-
-            const recommendedCount = completedPros.filter(p => p.is_recommended !== false).length;
-            const googleCount = completedPros.filter(p => p.is_recommended === false).length;
-
-            const isSearchingOrSingleCategory =
-              activeProSearchQuery.trim().length > 0 ||
-              effectiveSelectedCategory !== 'All' ||
-              categoryGroups.length <= 2;
-
-            const allGroupsExpanded =
-              categoryGroups.length > 0 &&
-              categoryGroups.every(g =>
-                isSearchingOrSingleCategory
-                  ? expandedAdminCategories[g.categoryName] !== false
-                  : !!expandedAdminCategories[g.categoryName]
-              );
-
-            const toggleAllCategoryGroups = () => {
-              const nextState: Record<string, boolean> = { ...expandedAdminCategories };
-              const targetExpanded = !allGroupsExpanded;
-              categoryGroups.forEach(g => {
-                nextState[g.categoryName] = targetExpanded;
-              });
-              setExpandedAdminCategories(nextState);
-            };
-
-            const renderAdminProRow = (pro: Professional) => (
-              <div key={pro.id} className="bg-white p-3.5 md:p-5 rounded-2xl border border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 w-full max-w-full overflow-hidden hover:border-slate-200 transition-colors">
-                <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1 overflow-hidden">
-                  {pro.image ? (
-                    <img src={pro.image} alt="" className="w-11 h-11 rounded-full object-cover shadow-sm border border-slate-100 shrink-0" referrerPolicy="no-referrer" />
-                  ) : (
-                    <div className="w-11 h-11 rounded-full bg-slate-100 flex items-center justify-center border border-slate-100 shrink-0 text-slate-400">
-                      <User className="w-5 h-5" />
-                    </div>
+        return (
+          <div className="space-y-5 animate-in fade-in duration-300">
+            {/* At-a-Glance Interactive Summary Strip (Single-Elevation, Hairline Divided) */}
+            {showOverviewStrip && (
+              <div className="bg-white rounded-2xl border border-slate-200/90 grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-100 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('completed');
+                    setAdminSelectedProCategory('All');
+                  }}
+                  className={cn(
+                    "p-4 text-left transition-colors hover:bg-slate-50/80 cursor-pointer",
+                    activeTab === 'completed' && "bg-slate-50/50"
                   )}
-                  <div className="min-w-0 flex-1 overflow-hidden">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h4 className="font-bold text-slate-900 text-sm truncate max-w-full">{pro.name}</h4>
-                      {pro.is_recommended === false ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-orange-50 text-orange-700 border border-orange-200 shrink-0 select-none">
-                          <span className="font-black text-[9px]">G</span>
-                          Google pro
-                        </span>
-                      ) : pro.has_filled_form ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-600 border border-emerald-100 shrink-0 select-none">
-                          <CheckCircle2 className="w-3 h-3 text-emerald-500 fill-emerald-50/50" />
-                          Form Filled
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200 shrink-0 select-none">
-                          <AlertCircle className="w-3 h-3 text-slate-400" />
-                          Form Pending
-                        </span>
-                      )}
-                    </div>
-                    {pro.company_name && (
-                      <p className="text-xs font-semibold text-slate-600 truncate">{pro.company_name}</p>
-                    )}
-                    <p className="text-xs text-slate-500 truncate">{getProNormalizedCategoriesList(pro).join(', ')}</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 sm:gap-2.5 bg-slate-50 sm:bg-transparent p-2 sm:p-0 rounded-xl sm:rounded-none shrink-0 justify-end">
-                  <button
-                    type="button"
-                    onClick={() => handleStartEditing(pro)}
-                    className="p-2 sm:px-3 sm:py-2 bg-white sm:bg-slate-50 text-slate-600 hover:text-brand-blue hover:bg-brand-blue/5 rounded-xl transition-all shadow-sm sm:shadow-none flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
-                    title="Edit Professional"
-                  >
-                    <Edit2 className="w-4 h-4 text-brand-blue" />
-                    <span>Edit</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setProToDeleteConfirm(pro)}
-                    className="p-2 sm:px-2.5 sm:py-2 bg-white sm:bg-slate-50 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-all shadow-sm sm:shadow-none flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
-                    title="Delete Professional"
-                  >
-                    <Trash2 className="w-4 h-4 text-rose-500" />
-                    <span className="sm:hidden">Delete</span>
-                  </button>
-                </div>
+                >
+                  <p className="text-xs font-medium text-slate-500">Total Active Pros</p>
+                  <p className="text-2xl font-bold text-slate-900 font-display tabular-nums mt-1">
+                    {completedPros.length}
+                  </p>
+                  <p className="text-xs text-slate-400 mt-0.5 tabular-nums">
+                    {existingCategories.length} {existingCategories.length === 1 ? 'category' : 'categories'}
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('completed');
+                    setActiveProFilter('recommended');
+                    setAdminSelectedProCategory('All');
+                  }}
+                  className={cn(
+                    "p-4 text-left transition-colors hover:bg-slate-50/80 cursor-pointer",
+                    activeTab === 'completed' && activeProFilter === 'recommended' && "bg-brand-blue/[0.03]"
+                  )}
+                >
+                  <p className="text-xs font-medium text-slate-500">Recommended</p>
+                  <p className="text-2xl font-bold text-slate-900 font-display tabular-nums mt-1">
+                    {recommendedTotal}
+                  </p>
+                  <p className="text-xs text-emerald-600 mt-0.5 tabular-nums">
+                    {formFilledTotal} forms completed
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('completed');
+                    setActiveProFilter('google');
+                    setAdminSelectedProCategory('All');
+                  }}
+                  className={cn(
+                    "p-4 text-left transition-colors hover:bg-slate-50/80 cursor-pointer",
+                    activeTab === 'completed' && activeProFilter === 'google' && "bg-brand-blue/[0.03]"
+                  )}
+                >
+                  <p className="text-xs font-medium text-slate-500">Google Listings</p>
+                  <p className="text-2xl font-bold text-slate-900 font-display tabular-nums mt-1">
+                    {googleTotal}
+                  </p>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Imported directory entries
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('recommendations')}
+                  className={cn(
+                    "p-4 text-left transition-colors hover:bg-slate-50/80 cursor-pointer",
+                    activeTab === 'recommendations' && "bg-amber-50/40"
+                  )}
+                >
+                  <p className="text-xs font-medium text-slate-500">Pending Review</p>
+                  <p className={cn(
+                    "text-2xl font-bold font-display tabular-nums mt-1",
+                    pendingRecs.length > 0 ? "text-amber-600" : "text-slate-900"
+                  )}>
+                    {pendingRecs.length}
+                  </p>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    {pendingRecs.length > 0 ? 'Member recommendations waiting' : 'Queue is clear'}
+                  </p>
+                </button>
               </div>
-            );
+            )}
 
-            return (
-              <div className="space-y-5 animate-in fade-in slide-in-from-bottom-4 duration-500">
-                {/* Sub-tabs for Active Professionals */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex p-1 sm:p-1.5 bg-slate-100/80 backdrop-blur-sm rounded-2xl sm:rounded-[24px] border border-slate-200/50 w-full sm:w-fit overflow-x-auto min-w-0 shrink-0 no-scrollbar">
+            <div className="space-y-4">
+              {activeTab === 'google_places' && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
                     <button
                       type="button"
-                      onClick={() => {
-                        setActiveProFilter('recommended');
-                        setAdminSelectedProCategory('All');
-                      }}
-                      className={cn(
-                        "px-3.5 sm:px-6 py-2 sm:py-2.5 rounded-[14px] sm:rounded-[18px] text-[10px] sm:text-[11px] font-bold uppercase tracking-wider sm:tracking-widest transition-all flex items-center justify-center gap-1.5 sm:gap-2 flex-1 sm:flex-none whitespace-nowrap cursor-pointer",
-                        activeProFilter === 'recommended' 
-                          ? "bg-white text-indigo-600 shadow-sm border border-slate-200/50" 
-                          : "text-slate-400 hover:text-slate-600"
-                      )}
+                      onClick={() => setActiveTab('completed')}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 transition-colors cursor-pointer"
                     >
-                      <Star className={cn("w-3.5 h-3.5", activeProFilter === 'recommended' ? "fill-indigo-600" : "fill-none")} />
-                      Recommended
-                      <span className={cn(
-                        "ml-1 px-1.5 py-0.5 rounded-full text-[9px]",
-                        activeProFilter === 'recommended' ? "bg-indigo-50 text-indigo-600" : "bg-slate-200 text-slate-500"
-                      )}>
-                        {recommendedCount}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveProFilter('google');
-                        setAdminSelectedProCategory('All');
-                      }}
-                      className={cn(
-                        "px-3.5 sm:px-6 py-2 sm:py-2.5 rounded-[14px] sm:rounded-[18px] text-[10px] sm:text-[11px] font-bold uppercase tracking-wider sm:tracking-widest transition-all flex items-center justify-center gap-1.5 sm:gap-2 flex-1 sm:flex-none whitespace-nowrap cursor-pointer",
-                        activeProFilter === 'google' 
-                          ? "bg-white text-brand-blue shadow-sm border border-slate-200/50" 
-                          : "text-slate-400 hover:text-slate-600"
-                      )}
-                    >
-                      <Search className="w-3.5 h-3.5" />
-                      Google Pros
-                      <span className={cn(
-                        "ml-1 px-1.5 py-0.5 rounded-full text-[9px]",
-                        activeProFilter === 'google' ? "bg-brand-blue/10 text-brand-blue" : "bg-slate-200 text-slate-500"
-                      )}>
-                        {googleCount}
-                      </span>
+                      <ArrowLeft className="w-4 h-4" />
+                      <span>Back to Directory</span>
                     </button>
                   </div>
-
-                  {/* View Mode Toggle: By Category vs Flat List */}
-                  <div className="flex items-center gap-1 p-1 bg-slate-100/80 rounded-2xl border border-slate-200/50 self-start sm:self-auto shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setAdminProViewMode('category')}
-                      className={cn(
-                        "px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 transition-all cursor-pointer",
-                        adminProViewMode === 'category'
-                          ? "bg-white text-brand-navy shadow-xs border border-slate-200/60"
-                          : "text-slate-500 hover:text-slate-700"
-                      )}
-                    >
-                      <LayoutGrid className="w-3.5 h-3.5 text-brand-blue" />
-                      <span>By Category</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setAdminProViewMode('list')}
-                      className={cn(
-                        "px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 transition-all cursor-pointer",
-                        adminProViewMode === 'list'
-                          ? "bg-white text-brand-navy shadow-xs border border-slate-200/60"
-                          : "text-slate-500 hover:text-slate-700"
-                      )}
-                    >
-                      <ListIcon className="w-3.5 h-3.5 text-brand-blue" />
-                      <span>All List</span>
-                    </button>
-                  </div>
+                  <React.Suspense
+                    fallback={
+                      <div className="bg-white rounded-2xl border border-slate-200/90 p-10 flex items-center justify-center gap-2 text-sm text-slate-500">
+                        <Loader2 className="w-5 h-5 animate-spin text-brand-blue" />
+                        <span>Loading Google Places Finder...</span>
+                      </div>
+                    }
+                  >
+                    <AdminGooglePlacesFinder
+                      existingPros={completedPros}
+                      existingCategories={existingCategories}
+                      onProsImported={async () => {
+                        await fetchCompletedPros();
+                        if (onRefetchPros) await onRefetchPros();
+                      }}
+                      onStatusMessage={(nextMsg) => setMsg(nextMsg)}
+                    />
+                  </React.Suspense>
                 </div>
+              )}
 
-                {/* Search, Category Filter & Sort Toolbar */}
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                  <div className="flex flex-col sm:flex-row flex-1 gap-2.5">
-                    {/* Search Bar */}
-                    <div className="relative flex-1">
-                      <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              {activeTab === 'import_csv' && (
+                <div className="space-y-4 w-full max-w-full overflow-hidden">
+                  <div className="flex items-center justify-between">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('completed')}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 transition-colors cursor-pointer"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
+                      <span>Back to Directory</span>
+                    </button>
+                  </div>
+
+                  {pendingImportPros.length === 0 ? (
+                    <div className="bg-white p-6 sm:p-10 rounded-2xl border border-slate-200/90 text-center space-y-6">
+                      <div className="max-w-lg mx-auto space-y-2">
+                        <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-700 flex items-center justify-center mx-auto">
+                          <FileText className="w-6 h-6" />
+                        </div>
+                        <h4 className="text-lg font-semibold font-display text-slate-900">Import Professionals from CSV</h4>
+                        <p className="text-slate-500 text-sm leading-relaxed">
+                          Upload a CSV export (Google Maps, Outscraper, Apify, or Excel). Delimiters and column headers are mapped automatically, and you can review every row before saving.
+                        </p>
+                      </div>
+
+                      <div className="max-w-lg mx-auto pt-2 border-t border-slate-100">
+                        <p className="text-xs text-slate-400">
+                          Auto-detected columns: Name · Company · Category · Phone · Email · Address · Website · Rating · Bio
+                        </p>
+                      </div>
+
                       <input
-                        type="text"
-                        placeholder={`Search in ${activeProFilter === 'recommended' ? 'Recommended' : 'Google Pros'} (name, category, location, phone...)...`}
-                        value={activeProSearchQuery}
-                        onChange={(e) => setActiveProSearchQuery(e.target.value)}
-                        className="w-full pl-10 pr-9 py-2.5 bg-white border border-slate-200 rounded-2xl text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/10 transition-all shadow-xs"
-                      />
-                      {activeProSearchQuery && (
-                        <button
-                          type="button"
-                          onClick={() => setActiveProSearchQuery('')}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100 transition-colors cursor-pointer"
-                          title="Clear search"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
+                        type="file"
+                        accept=".csv,text/csv,text/plain,application/vnd.ms-excel"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
 
-                    {/* Category Filter Dropdown */}
-                    <div className="relative sm:w-60 shrink-0">
-                      <Tag className="w-3.5 h-3.5 text-brand-blue absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <select
-                        aria-label="Filter by category"
-                        value={effectiveSelectedCategory}
-                        onChange={(e) => setAdminSelectedProCategory(e.target.value)}
-                        className="w-full pl-9 pr-8 py-2.5 bg-white border border-slate-200 rounded-2xl text-xs font-semibold text-slate-700 outline-none focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/10 transition-all shadow-xs appearance-none cursor-pointer"
-                      >
-                        <option value="All">All Categories ({availableTabCategories.length})</option>
-                        {availableTabCategories.map(cat => (
-                          <option key={cat} value={cat}>
-                            {cat} ({tabCategoryCountMap.get(cat) || 0})
-                          </option>
-                        ))}
-                      </select>
-                      <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2.5 shrink-0">
-                    <span className="text-[10px] bg-brand-blue/10 text-brand-blue px-2.5 py-1 rounded-full font-bold uppercase tracking-widest shrink-0">
-                      {sortedCompletedPros.length} {activeProFilter === 'recommended' ? 'Vetted' : 'Imported'} · {categoryGroups.length} {categoryGroups.length === 1 ? 'category' : 'categories'}
-                    </span>
-
-                    {adminProViewMode === 'category' && categoryGroups.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={toggleAllCategoryGroups}
-                        className="text-xs bg-white hover:bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-semibold text-slate-600 transition-colors cursor-pointer shadow-xs"
-                      >
-                        {allGroupsExpanded ? 'Collapse all' : 'Expand all'}
-                      </button>
-                    )}
-
-                    <div className="flex items-center gap-2">
-                      <label htmlFor="active-pro-sort" className="text-xs text-slate-500 font-medium whitespace-nowrap">Sort by:</label>
-                      <select
-                        id="active-pro-sort"
-                        value={activeProSort}
-                        onChange={(e) => setActiveProSort(e.target.value as 'alphabet' | 'created_at')}
-                        className="text-xs bg-white border border-slate-200 rounded-xl px-3 py-2 font-medium text-slate-700 outline-none focus:border-brand-blue transition-colors cursor-pointer shadow-xs"
-                      >
-                        <option value="created_at">Creation Date (Newest)</option>
-                        <option value="alphabet">Alphabetical (A-Z)</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Main Content: By Category OR Flat List */}
-                {sortedCompletedPros.length === 0 ? (
-                  <div className="text-center py-12 bg-white rounded-3xl border border-dashed border-slate-200">
-                    <p className="text-slate-400 text-sm font-medium">
-                      {activeProSearchQuery || effectiveSelectedCategory !== 'All'
-                        ? `No professionals found matching your current filter.`
-                        : 'No professionals added yet.'}
-                    </p>
-                    {(activeProSearchQuery || effectiveSelectedCategory !== 'All') && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActiveProSearchQuery('');
-                          setAdminSelectedProCategory('All');
-                        }}
-                        className="mt-3 px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold rounded-xl transition-colors cursor-pointer"
-                      >
-                        Clear filters
-                      </button>
-                    )}
-                  </div>
-                ) : adminProViewMode === 'category' ? (
-                  <div className="space-y-3.5 w-full max-w-full">
-                    {categoryGroups.map(({ categoryName, prosList }) => {
-                      const isExpanded = isSearchingOrSingleCategory
-                        ? expandedAdminCategories[categoryName] !== false
-                        : !!expandedAdminCategories[categoryName];
-
-                      // Full list of pros in the active tab belonging to this category (used when deleting the entire category)
-                      const allTabProsInCategory = prosInActiveTab.filter(p =>
-                        getProNormalizedCategoriesList(p).includes(categoryName)
-                      );
-
-                      return (
-                        <div
-                          key={categoryName}
-                          className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden transition-all"
-                        >
-                          {/* Category Section Header */}
-                          <div
-                            role="button"
-                            tabIndex={0}
-                            onClick={() =>
-                              setExpandedAdminCategories(prev => ({
-                                ...prev,
-                                [categoryName]: !isExpanded
-                              }))
+                          setIsImporting(true);
+                          try {
+                            const result = await parseProfessionalCSV(file);
+                            if (!result.rawRows || result.rawRows.length === 0) {
+                              setMsg({ type: 'error', text: 'The CSV file is empty or unreadable.' });
+                              return;
                             }
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                setExpandedAdminCategories(prev => ({
-                                  ...prev,
-                                  [categoryName]: !isExpanded
-                                }));
+
+                            setCsvRawColumns(result.rawColumns);
+                            setCsvRawRows(result.rawRows);
+                            setCsvColumnMapping(result.detectedMapping);
+                            setPendingImportPros(result.pros);
+
+                            if (result.pros.length === 0) {
+                              setMsg({ type: 'error', text: 'No professionals detected. Please check columns or adjust mappings.' });
+                            } else {
+                              setMsg({
+                                type: 'success',
+                                text: `${result.pros.length} professionals detected (delimiter: "${result.delimiter}"). Review details below.`
+                              });
+                            }
+                          } catch (err: any) {
+                            console.error('Failed to parse CSV:', err);
+                            setMsg({ type: 'error', text: 'Error reading CSV: ' + err.message });
+                          } finally {
+                            setIsImporting(false);
+                            if (e.target) e.target.value = '';
+                          }
+                        }}
+                        className="hidden"
+                        id="csv-upload"
+                      />
+                      <div>
+                        <label
+                          htmlFor="csv-upload"
+                          className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-brand-navy hover:bg-brand-blue text-white rounded-xl font-semibold text-xs transition-colors cursor-pointer"
+                        >
+                          {isImporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+                          <span>Select CSV File</span>
+                        </label>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-4 w-full max-w-full overflow-hidden">
+                      {/* CSV Review Action Bar */}
+                      <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                        <div className="min-w-0">
+                          <h4 className="font-semibold text-slate-900 text-base tabular-nums">
+                            {pendingImportPros.length} professionals ready to import
+                          </h4>
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            Review or edit individual entries, or import the entire batch at once.
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setShowColumnMapper(!showColumnMapper)}
+                            className={cn(
+                              "px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors inline-flex items-center gap-1.5 border cursor-pointer",
+                              showColumnMapper
+                                ? "bg-indigo-50 border-indigo-200 text-indigo-700"
+                                : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
+                            )}
+                          >
+                            <SlidersHorizontal className="w-3.5 h-3.5" />
+                            <span>{showColumnMapper ? 'Hide Mapping' : 'Column Mapping'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPendingImportPros([]);
+                              setCsvRawColumns([]);
+                              setCsvRawRows([]);
+                              setCsvColumnMapping({});
+                              setShowColumnMapper(false);
+                            }}
+                            className="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:text-rose-600 hover:bg-rose-50 border border-slate-200 transition-colors cursor-pointer"
+                          >
+                            Discard
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setIsImporting(true);
+                              try {
+                                await proService.bulkCreateProfessionals(pendingImportPros);
+                                setMsg({ type: 'success', text: `Successfully imported ${pendingImportPros.length} professionals!` });
+                                setPendingImportPros([]);
+                                setCsvRawColumns([]);
+                                setCsvRawRows([]);
+                                setCsvColumnMapping({});
+                                if (onRefetchPros) await onRefetchPros();
+                                setActiveTab('completed');
+                              } catch (err: any) {
+                                setMsg({ type: 'error', text: 'Import failed: ' + err.message });
+                              } finally {
+                                setIsImporting(false);
                               }
                             }}
-                            className="px-4 sm:px-6 py-4 flex items-center justify-between gap-3 cursor-pointer hover:bg-slate-50/80 transition-colors select-none"
+                            disabled={isImporting || pendingImportPros.length === 0}
+                            className="px-4 py-2 bg-brand-navy hover:bg-brand-blue text-white rounded-xl font-semibold text-xs transition-colors disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
                           >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <div className={cn(
-                                "w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors",
-                                isExpanded ? "bg-brand-blue text-white" : "bg-brand-blue/10 text-brand-blue"
-                              )}>
-                                <Tag className="w-4 h-4" />
-                              </div>
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <h4 className="font-bold text-slate-900 text-sm sm:text-base truncate">
-                                    {categoryName}
-                                  </h4>
-                                  <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-bold tabular-nums shrink-0">
-                                    {prosList.length} {prosList.length === 1 ? 'pro' : 'pros'}
-                                  </span>
+                            {isImporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                            <span className="tabular-nums">Import All ({pendingImportPros.length})</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Column Mapper Panel */}
+                      {showColumnMapper && (
+                        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 space-y-4">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                            <div>
+                              <h5 className="font-semibold text-slate-900 text-sm">CSV Column Mapping</h5>
+                              <p className="text-xs text-slate-500 mt-0.5">
+                                Adjust how CSV columns map to profile fields. Preview updates immediately.
+                              </p>
+                            </div>
+                            <span className="text-xs text-slate-400 tabular-nums shrink-0">
+                              {csvRawColumns.length} columns detected
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                            {[
+                              { field: 'name', label: 'Full Name / Contact' },
+                              { field: 'company_name', label: 'Company / Business Name' },
+                              { field: 'category', label: 'Category / Profession' },
+                              { field: 'phone', label: 'Phone' },
+                              { field: 'email', label: 'Email' },
+                              { field: 'location', label: 'Address / City' },
+                              { field: 'website', label: 'Website' },
+                              { field: 'description', label: 'Description / Bio' },
+                              { field: 'rating', label: 'Rating / Score' },
+                              { field: 'languages', label: 'Languages' }
+                            ].map(({ field, label }) => {
+                              const currentVal = csvColumnMapping[field] || '';
+                              return (
+                                <div key={field} className="space-y-1 min-w-0">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <label className="text-xs font-medium text-slate-700 truncate">{label}</label>
+                                    {currentVal && (
+                                      <span className="text-[11px] text-emerald-600 font-medium shrink-0">Mapped</span>
+                                    )}
+                                  </div>
+                                  <select
+                                    value={currentVal}
+                                    onChange={(e) => handleUpdateColumnMapping(field, e.target.value)}
+                                    className="w-full h-9 bg-white border border-slate-200 rounded-xl px-2.5 text-xs font-medium text-slate-800 focus:outline-none focus:border-brand-blue truncate"
+                                  >
+                                    <option value="">-- Ignore --</option>
+                                    {csvRawColumns.map((col) => (
+                                      <option key={col} value={col}>
+                                        {col}
+                                      </option>
+                                    ))}
+                                  </select>
                                 </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Single-Elevation Hairline-Divided CSV Preview List */}
+                      <div className="bg-white rounded-2xl border border-slate-200/90 divide-y divide-slate-100 overflow-hidden">
+                        {pendingImportPros.map((pro, idx) => (
+                          <div
+                            key={idx}
+                            className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:bg-slate-50/60 transition-colors"
+                          >
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                                <h5 className="font-semibold text-slate-900 text-sm">
+                                  {pro.name || pro.company_name || 'Unnamed Professional'}
+                                </h5>
+                                {pro.company_name && pro.name && pro.company_name !== pro.name && (
+                                  <span className="text-xs text-slate-500">· {pro.company_name}</span>
+                                )}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+                                {pro.category && <span className="font-medium text-slate-700">{pro.category}</span>}
+                                {pro.rating > 0 && (
+                                  <>
+                                    {pro.category && <span aria-hidden="true" className="text-slate-300">·</span>}
+                                    <span className="text-amber-600 font-medium tabular-nums">★ {pro.rating}</span>
+                                  </>
+                                )}
+                                {pro.location && (
+                                  <>
+                                    <span aria-hidden="true" className="text-slate-300">·</span>
+                                    <span className="truncate max-w-[260px]">{pro.location}</span>
+                                  </>
+                                )}
+                                {pro.phone && (
+                                  <>
+                                    <span aria-hidden="true" className="text-slate-300">·</span>
+                                    <span className="tabular-nums">{pro.phone}</span>
+                                  </>
+                                )}
+                                {pro.email && (
+                                  <>
+                                    <span aria-hidden="true" className="text-slate-300">·</span>
+                                    <span className="truncate max-w-[200px]">{pro.email}</span>
+                                  </>
+                                )}
                               </div>
                             </div>
 
                             <div className="flex items-center gap-2 shrink-0">
                               <button
                                 type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setCategoryToDeleteConfirm({
-                                    categoryName,
-                                    prosInCategory: allTabProsInCategory,
-                                    tabType: activeProFilter
+                                onClick={() => handleImportSinglePro(pro, idx)}
+                                disabled={importingSingleIndex !== null || isImporting}
+                                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white transition-colors inline-flex items-center gap-1.5 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                              >
+                                {importingSingleIndex === idx ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Check className="w-3.5 h-3.5" />
+                                )}
+                                <span>Add</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingImportIndex(idx);
+                                  setNewPro({
+                                    ...pro,
+                                    categories: pro.category ? pro.category.split(',').map((s: any) => s.trim()) : [],
+                                    bio: pro.description || pro.bio || '',
+                                    languages: pro.languages || [],
+                                    rating: pro.rating || 0,
+                                    lat: pro.lat || 0,
+                                    lng: pro.lng || 0
                                   });
                                 }}
-                                className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-rose-50/80 hover:bg-rose-100 text-rose-600 border border-rose-200/60 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
-                                title={`Delete category "${categoryName}"`}
+                                className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50 transition-colors text-xs font-semibold cursor-pointer"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                <span className="hidden sm:inline">Delete category</span>
+                                Edit
                               </button>
-                              <div className="w-8 h-8 rounded-xl bg-slate-100/80 flex items-center justify-center text-slate-500">
-                                <ChevronDown className={cn("w-4 h-4 transition-transform duration-200", isExpanded && "rotate-180")} />
-                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setPendingImportPros(prev => prev.filter((_, i) => i !== idx))}
+                                className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                                title="Remove from batch"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
                             </div>
                           </div>
+                        ))}
+                      </div>
 
-                          {/* Category Pros List */}
-                          {isExpanded && (
-                            <div className="px-3 sm:px-5 pb-4 pt-2 border-t border-slate-100 bg-slate-50/50 space-y-2.5">
-                              {prosList.map(pro => renderAdminProRow(pro))}
+                      {/* CSV Row Edit Modal */}
+                      {editingImportIndex !== null && (
+                        <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/40 backdrop-blur-sm">
+                          <div className="bg-white w-full sm:max-w-3xl max-h-[88vh] sm:max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 shadow-2xl space-y-5 no-scrollbar">
+                            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                              <h4 className="text-base font-semibold text-slate-900">Edit CSV Entry</h4>
+                              <button
+                                type="button"
+                                onClick={() => setEditingImportIndex(null)}
+                                className="p-1.5 hover:bg-slate-100 rounded-lg transition-colors text-slate-400 hover:text-slate-600 cursor-pointer"
+                              >
+                                <X className="w-5 h-5" />
+                              </button>
                             </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                              <div className="space-y-1">
+                                <label className="text-xs font-semibold text-slate-700">Full Name / Contact</label>
+                                <input
+                                  value={newPro.name}
+                                  onChange={e => setNewPro({ ...newPro, name: e.target.value })}
+                                  className="w-full h-10 bg-white border border-slate-200 rounded-xl px-3 text-sm text-slate-900"
+                                  placeholder="e.g. Dr. John Doe"
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-xs font-semibold text-slate-700">Company / Business Name</label>
+                                <input
+                                  value={newPro.company_name}
+                                  onChange={e => setNewPro({ ...newPro, company_name: e.target.value })}
+                                  className="w-full h-10 bg-white border border-slate-200 rounded-xl px-3 text-sm text-slate-900"
+                                  placeholder="e.g. Wellness Clinic"
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-xs font-semibold text-slate-700">Category</label>
+                                <CategorySelector
+                                  categories={newPro.categories || []}
+                                  onChange={cats => setNewPro({ ...newPro, categories: cats, category: cats.join(', ') })}
+                                  primaryColorClass="indigo-600"
+                                  ringColorClass="focus-within:ring-indigo-500/20"
+                                  borderColorClass="border-indigo-600"
+                                  tagBgClass="bg-indigo-600/10 text-indigo-800"
+                                  existingCategories={existingCategories}
+                                  categoryUsageCounts={categoryUsageCounts}
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-xs font-semibold text-slate-700">Location / Address</label>
+                                <AddressAutocomplete
+                                  value={newPro.location}
+                                  onChange={val => setNewPro({ ...newPro, location: val })}
+                                  onSelect={(loc, lat, lng) => setNewPro({ ...newPro, location: loc, lat, lng })}
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-xs font-semibold text-slate-700">Phone</label>
+                                <input
+                                  value={newPro.phone || ''}
+                                  onChange={e => setNewPro({ ...newPro, phone: e.target.value })}
+                                  className="w-full h-10 bg-white border border-slate-200 rounded-xl px-3 text-sm text-slate-900"
+                                  placeholder="+34 600 000 000"
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-xs font-semibold text-slate-700">Email</label>
+                                <input
+                                  value={newPro.email || ''}
+                                  onChange={e => setNewPro({ ...newPro, email: e.target.value })}
+                                  className="w-full h-10 bg-white border border-slate-200 rounded-xl px-3 text-sm text-slate-900"
+                                  placeholder="contact@example.com"
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-xs font-semibold text-slate-700">Website</label>
+                                <input
+                                  value={newPro.website || ''}
+                                  onChange={e => setNewPro({ ...newPro, website: e.target.value })}
+                                  className="w-full h-10 bg-white border border-slate-200 rounded-xl px-3 text-sm text-slate-900"
+                                  placeholder="https://example.com"
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-xs font-semibold text-slate-700">Rating (out of 5)</label>
+                                <input
+                                  type="number"
+                                  step="0.1"
+                                  min="0"
+                                  max="5"
+                                  value={newPro.rating ?? ''}
+                                  onChange={e => setNewPro({ ...newPro, rating: parseFloat(e.target.value) || 0 })}
+                                  className="w-full h-10 bg-white border border-slate-200 rounded-xl px-3 text-sm text-slate-900 tabular-nums"
+                                  placeholder="4.8"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="space-y-1">
+                              <label className="text-xs font-semibold text-slate-700">Bio / Description</label>
+                              <textarea
+                                value={newPro.bio}
+                                onChange={e => setNewPro({ ...newPro, bio: e.target.value })}
+                                className="w-full h-24 bg-white border border-slate-200 rounded-xl p-3 text-sm text-slate-900 resize-none"
+                                placeholder="Description or summary of services..."
+                              />
+                            </div>
+
+                            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-3 border-t border-slate-100">
+                              <button
+                                type="button"
+                                onClick={() => setEditingImportIndex(null)}
+                                className="px-4 py-2.5 rounded-xl font-semibold text-xs text-slate-600 hover:bg-slate-50 border border-slate-200 transition-colors cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const updated = [...pendingImportPros];
+                                  updated[editingImportIndex] = { ...newPro };
+                                  setPendingImportPros(updated);
+                                  setEditingImportIndex(null);
+                                  setMsg({ type: 'success', text: 'Professional updated in pending list.' });
+                                }}
+                                className="px-4 py-2.5 bg-slate-100 text-slate-800 hover:bg-slate-200 rounded-xl font-semibold text-xs transition-colors cursor-pointer"
+                              >
+                                Save to Batch
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const proToSave = { ...newPro };
+                                  const idxToRemove = editingImportIndex;
+                                  setEditingImportIndex(null);
+                                  await handleImportSinglePro(proToSave, idxToRemove);
+                                }}
+                                disabled={importingSingleIndex !== null}
+                                className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-semibold text-xs transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                              >
+                                <Check className="w-4 h-4" />
+                                <span>Save &amp; Add Now</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {activeTab === 'recommendations' && (
+                <div className="space-y-3">
+                  {loading ? (
+                    <div className="bg-white rounded-2xl border border-slate-200/90 p-12 flex justify-center">
+                      <div className="w-7 h-7 border-3 border-brand-blue border-t-transparent rounded-full animate-spin" />
+                    </div>
+                  ) : pendingRecs.length === 0 ? (
+                    <div className="bg-white rounded-2xl border border-slate-200/90 p-10 text-center space-y-3">
+                      <p className="text-sm font-semibold text-slate-800">No pending recommendations</p>
+                      <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                        When community members suggest a trusted professional, they will appear here for review.
+                      </p>
+                      <div className="pt-1 flex items-center justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('completed')}
+                          className="px-4 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-semibold transition-colors cursor-pointer"
+                        >
+                          Browse Directory
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveTab('add_pro');
+                            setNewPro({ ...initialNewProState });
+                            setPreviewUrl(null);
+                          }}
+                          className="px-4 py-2 bg-brand-navy hover:bg-brand-blue text-white rounded-xl text-xs font-semibold transition-colors cursor-pointer"
+                        >
+                          Add Pro Manually
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {pendingRecs.map((rec) => (
+                        <RecommendationItem
+                          key={rec.id}
+                          rec={rec}
+                          onUpdate={fetchRecommendations}
+                          onStartAdding={handleStartAdding}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {activeTab === 'refused' && (
+                <div className="space-y-3">
+                  {loading ? (
+                    <div className="bg-white rounded-2xl border border-slate-200/90 p-12 flex justify-center">
+                      <div className="w-7 h-7 border-3 border-brand-blue border-t-transparent rounded-full animate-spin" />
+                    </div>
+                  ) : refusedRecs.length === 0 ? (
+                    <div className="bg-white rounded-2xl border border-slate-200/90 p-10 text-center space-y-2">
+                      <p className="text-sm font-semibold text-slate-800">No refused recommendations</p>
+                      <p className="text-xs text-slate-500">
+                        Declined recommendations are archived here so you can restore them anytime.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {refusedRecs.map((rec) => (
+                        <RecommendationItem
+                          key={rec.id}
+                          rec={rec}
+                          onUpdate={fetchRecommendations}
+                          onStartAdding={handleStartAdding}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {activeTab === 'edit_pro' && renderProForm('edit')}
+              {activeTab === 'add_pro' && renderProForm('add')}
+
+              {activeTab === 'completed' && (() => {
+                const prosInActiveTab = completedPros.filter(pro =>
+                  activeProFilter === 'recommended' ? pro.is_recommended !== false : pro.is_recommended === false
+                );
+
+                // Compute categories and counts for the active tab before search/category filtering
+                const tabCategoryCountMap = new globalThis.Map<string, number>();
+                prosInActiveTab.forEach(pro => {
+                  getProNormalizedCategoriesList(pro).forEach(cat => {
+                    tabCategoryCountMap.set(cat, (tabCategoryCountMap.get(cat) || 0) + 1);
+                  });
+                });
+
+                const availableTabCategories = Array.from(tabCategoryCountMap.keys()).sort((a, b) => {
+                  if (a === 'Uncategorized') return 1;
+                  if (b === 'Uncategorized') return -1;
+                  return a.localeCompare(b, undefined, { sensitivity: 'base' });
+                });
+
+                const effectiveSelectedCategory =
+                  adminSelectedProCategory !== 'All' && !tabCategoryCountMap.has(adminSelectedProCategory)
+                    ? 'All'
+                    : adminSelectedProCategory;
+
+                const filteredCompletedPros = prosInActiveTab.filter(pro => {
+                  if (effectiveSelectedCategory !== 'All') {
+                    const proCats = getProNormalizedCategoriesList(pro);
+                    if (!proCats.includes(effectiveSelectedCategory)) return false;
+                  }
+
+                  if (activeProSearchQuery.trim()) {
+                    const q = activeProSearchQuery.toLowerCase().trim();
+                    const matchesQuery =
+                      (pro.name || '').toLowerCase().includes(q) ||
+                      (pro.company_name || '').toLowerCase().includes(q) ||
+                      (pro.category || '').toLowerCase().includes(q) ||
+                      getProNormalizedCategoriesList(pro).join(' ').toLowerCase().includes(q) ||
+                      (pro.bio || '').toLowerCase().includes(q) ||
+                      (pro.location || '').toLowerCase().includes(q) ||
+                      (pro.phone || '').toLowerCase().includes(q) ||
+                      (pro.email || '').toLowerCase().includes(q);
+                    if (!matchesQuery) return false;
+                  }
+
+                  return true;
+                });
+
+                const sortedCompletedPros = [...filteredCompletedPros].sort((a, b) => {
+                  if (activeProSort === 'alphabet') {
+                    return (a.name || '').localeCompare(b.name || '', 'fr', { sensitivity: 'base' });
+                  }
+                  const dateA = (a as any).created_at ? new Date((a as any).created_at).getTime() : 0;
+                  const dateB = (b as any).created_at ? new Date((b as any).created_at).getTime() : 0;
+                  return dateB - dateA;
+                });
+
+                // Group pros by normalized category for Category View
+                const groupedMap = new globalThis.Map<string, Professional[]>();
+                sortedCompletedPros.forEach(pro => {
+                  const cats = effectiveSelectedCategory !== 'All'
+                    ? [effectiveSelectedCategory]
+                    : getProNormalizedCategoriesList(pro);
+                  cats.forEach(cat => {
+                    if (!groupedMap.has(cat)) groupedMap.set(cat, []);
+                    groupedMap.get(cat)!.push(pro);
+                  });
+                });
+
+                const categoryGroups = Array.from(groupedMap.entries())
+                  .sort(([a], [b]) => {
+                    if (a === 'Uncategorized') return 1;
+                    if (b === 'Uncategorized') return -1;
+                    return a.localeCompare(b, undefined, { sensitivity: 'base' });
+                  })
+                  .map(([categoryName, prosList]) => ({ categoryName, prosList }));
+
+                const isSearchingOrSingleCategory =
+                  activeProSearchQuery.trim().length > 0 ||
+                  effectiveSelectedCategory !== 'All' ||
+                  categoryGroups.length <= 2;
+
+                const allGroupsExpanded =
+                  categoryGroups.length > 0 &&
+                  categoryGroups.every(g =>
+                    isSearchingOrSingleCategory
+                      ? expandedAdminCategories[g.categoryName] !== false
+                      : !!expandedAdminCategories[g.categoryName]
+                  );
+
+                const toggleAllCategoryGroups = () => {
+                  const nextState: Record<string, boolean> = { ...expandedAdminCategories };
+                  const targetExpanded = !allGroupsExpanded;
+                  categoryGroups.forEach(g => {
+                    nextState[g.categoryName] = targetExpanded;
+                  });
+                  setExpandedAdminCategories(nextState);
+                };
+
+                const renderAdminProRow = (pro: Professional) => {
+                  const initials = (pro.name || pro.company_name || 'P')
+                    .split(/\s+/)
+                    .slice(0, 2)
+                    .map(w => w[0]?.toUpperCase() || '')
+                    .join('');
+                  const categoriesText = getProNormalizedCategoriesList(pro).join(', ');
+                  const statusLabel =
+                    pro.is_recommended === false
+                      ? { text: 'Google listing', className: 'text-slate-500' }
+                      : pro.has_filled_form
+                        ? { text: 'Form completed', className: 'text-emerald-600' }
+                        : { text: 'Form pending', className: 'text-amber-600' };
+
+                  return (
+                    <div
+                      key={pro.id}
+                      className="px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors"
+                    >
+                      <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                        {pro.image ? (
+                          <img
+                            src={pro.image}
+                            alt={pro.name}
+                            referrerPolicy="no-referrer"
+                            className="w-10 h-10 rounded-xl object-cover border border-slate-200/80 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 font-semibold text-xs flex items-center justify-center shrink-0">
+                            {initials}
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex items-baseline gap-2 min-w-0">
+                            <h4 className="font-semibold text-sm text-slate-900 truncate">
+                              {pro.name}
+                            </h4>
+                            {pro.company_name && pro.company_name !== pro.name && (
+                              <span className="text-xs text-slate-500 truncate hidden sm:inline">
+                                · {pro.company_name}
+                              </span>
+                            )}
+                          </div>
+                          {pro.company_name && pro.company_name !== pro.name && (
+                            <p className="text-xs text-slate-500 truncate sm:hidden">{pro.company_name}</p>
+                          )}
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+                            <span className="truncate max-w-[220px]">{categoriesText}</span>
+                            <span aria-hidden="true" className="text-slate-300">·</span>
+                            <span className={cn("font-medium whitespace-nowrap", statusLabel.className)}>
+                              {statusLabel.text}
+                            </span>
+                            {pro.location && (
+                              <>
+                                <span aria-hidden="true" className="text-slate-300 hidden md:inline">·</span>
+                                <span className="truncate max-w-[200px] text-slate-400 hidden md:inline">
+                                  {pro.location}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-end gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleStartEditing(pro)}
+                          className="px-3 py-1.5 min-h-[36px] bg-white border border-slate-200 text-slate-700 hover:border-brand-blue/40 hover:text-brand-blue hover:bg-brand-blue/[0.04] rounded-xl transition-colors inline-flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap cursor-pointer"
+                          title="Edit Professional"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setProToDeleteConfirm(pro)}
+                          className="p-2 min-w-[36px] min-h-[36px] text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors inline-flex items-center justify-center cursor-pointer"
+                          title="Delete Professional"
+                          aria-label={`Delete ${pro.name}`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                };
+
+                const hasActiveFilters = Boolean(activeProSearchQuery.trim() || effectiveSelectedCategory !== 'All');
+
+                return (
+                  <div className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden">
+                    {/* Integrated Directory Toolbar */}
+                    <div className="p-4 sm:p-5 border-b border-slate-100 space-y-3.5 bg-slate-50/40">
+                      {/* Row 1: Source Segmented Control + View & Sort Controls */}
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl w-full sm:w-auto">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveProFilter('recommended');
+                              setAdminSelectedProCategory('All');
+                            }}
+                            className={cn(
+                              "flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer",
+                              activeProFilter === 'recommended'
+                                ? "bg-white text-slate-900 shadow-xs"
+                                : "text-slate-600 hover:text-slate-900"
+                            )}
+                          >
+                            <span>Recommended</span>
+                            <span className="text-[11px] tabular-nums text-slate-400">{recommendedTotal}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveProFilter('google');
+                              setAdminSelectedProCategory('All');
+                            }}
+                            className={cn(
+                              "flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer",
+                              activeProFilter === 'google'
+                                ? "bg-white text-slate-900 shadow-xs"
+                                : "text-slate-600 hover:text-slate-900"
+                            )}
+                          >
+                            <span>Google Pros</span>
+                            <span className="text-[11px] tabular-nums text-slate-400">{googleTotal}</span>
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <div className="flex items-center gap-0.5 p-1 bg-slate-100 rounded-xl">
+                            <button
+                              type="button"
+                              onClick={() => setAdminProViewMode('category')}
+                              className={cn(
+                                "px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer",
+                                adminProViewMode === 'category'
+                                  ? "bg-white text-slate-900 shadow-xs"
+                                  : "text-slate-500 hover:text-slate-800"
+                              )}
+                            >
+                              <LayoutGrid className="w-3.5 h-3.5" />
+                              <span>Categories</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setAdminProViewMode('list')}
+                              className={cn(
+                                "px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer",
+                                adminProViewMode === 'list'
+                                  ? "bg-white text-slate-900 shadow-xs"
+                                  : "text-slate-500 hover:text-slate-800"
+                              )}
+                            >
+                              <ListIcon className="w-3.5 h-3.5" />
+                              <span>List</span>
+                            </button>
+                          </div>
+
+                          <select
+                            id="active-pro-sort"
+                            aria-label="Sort professionals"
+                            value={activeProSort}
+                            onChange={(e) => setActiveProSort(e.target.value as 'alphabet' | 'created_at')}
+                            className="h-9 text-xs bg-white border border-slate-200 rounded-xl px-3 font-medium text-slate-700 outline-none focus:border-brand-blue transition-colors cursor-pointer"
+                          >
+                            <option value="created_at">Newest first</option>
+                            <option value="alphabet">Name (A–Z)</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      {/* Row 2: Search + Category Filter */}
+                      <div className="flex flex-col sm:flex-row gap-2.5">
+                        <div className="relative flex-1">
+                          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="text"
+                            placeholder={`Search ${activeProFilter === 'recommended' ? 'recommended pros' : 'Google listings'} by name, company, category, city, or phone...`}
+                            value={activeProSearchQuery}
+                            onChange={(e) => setActiveProSearchQuery(e.target.value)}
+                            className="w-full h-10 pl-10 pr-9 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/15 transition-colors"
+                          />
+                          {activeProSearchQuery && (
+                            <button
+                              type="button"
+                              onClick={() => setActiveProSearchQuery('')}
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
+                              title="Clear search"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
                           )}
                         </div>
-                      );
-                    })}
+
+                        <div className="relative sm:w-60 shrink-0">
+                          <select
+                            aria-label="Filter by category"
+                            value={effectiveSelectedCategory}
+                            onChange={(e) => setAdminSelectedProCategory(e.target.value)}
+                            className="w-full h-10 pl-3.5 pr-8 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-700 outline-none focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/15 transition-colors appearance-none cursor-pointer"
+                          >
+                            <option value="All">All categories ({availableTabCategories.length})</option>
+                            {availableTabCategories.map(cat => (
+                              <option key={cat} value={cat}>
+                                {cat} ({tabCategoryCountMap.get(cat) || 0})
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        </div>
+                      </div>
+
+                      {/* Row 3: Quiet Inline Result Meta & Expand/Collapse */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                        <div className="flex items-center gap-2 tabular-nums">
+                          <span>
+                            {sortedCompletedPros.length} {sortedCompletedPros.length === 1 ? 'pro' : 'pros'}
+                          </span>
+                          <span aria-hidden="true" className="text-slate-300">·</span>
+                          <span>
+                            {categoryGroups.length} {categoryGroups.length === 1 ? 'category' : 'categories'}
+                          </span>
+                          {hasActiveFilters && (
+                            <>
+                              <span aria-hidden="true" className="text-slate-300">·</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveProSearchQuery('');
+                                  setAdminSelectedProCategory('All');
+                                }}
+                                className="text-brand-blue hover:underline font-medium cursor-pointer"
+                              >
+                                Clear filters
+                              </button>
+                            </>
+                          )}
+                        </div>
+
+                        {adminProViewMode === 'category' && categoryGroups.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={toggleAllCategoryGroups}
+                            className="text-xs font-medium text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
+                          >
+                            {allGroupsExpanded ? 'Collapse all categories' : 'Expand all categories'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Directory Body: Empty / Categories Accordion / Flat Hairline List */}
+                    {sortedCompletedPros.length === 0 ? (
+                      <div className="py-12 px-4 text-center space-y-2.5">
+                        <p className="text-sm font-semibold text-slate-800">
+                          {hasActiveFilters ? 'No matching professionals' : 'No professionals in this list yet'}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {hasActiveFilters
+                            ? 'Try adjusting your search query or clearing the category filter.'
+                            : 'Add a professional manually or import listings from Google Places.'}
+                        </p>
+                        <div className="pt-1">
+                          {hasActiveFilters ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveProSearchQuery('');
+                                setAdminSelectedProCategory('All');
+                              }}
+                              className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition-colors cursor-pointer"
+                            >
+                              Reset filters
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveTab('add_pro');
+                                setNewPro({ ...initialNewProState });
+                                setPreviewUrl(null);
+                              }}
+                              className="px-4 py-2 bg-brand-navy hover:bg-brand-blue text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer"
+                            >
+                              Add First Professional
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ) : adminProViewMode === 'category' ? (
+                      <div className="divide-y divide-slate-200/80">
+                        {categoryGroups.map(({ categoryName, prosList }) => {
+                          const isExpanded = isSearchingOrSingleCategory
+                            ? expandedAdminCategories[categoryName] !== false
+                            : !!expandedAdminCategories[categoryName];
+
+                          const allTabProsInCategory = prosInActiveTab.filter(p =>
+                            getProNormalizedCategoriesList(p).includes(categoryName)
+                          );
+
+                          return (
+                            <div key={categoryName}>
+                              {/* Category Accordion Header */}
+                              <div
+                                role="button"
+                                tabIndex={0}
+                                onClick={() =>
+                                  setExpandedAdminCategories(prev => ({
+                                    ...prev,
+                                    [categoryName]: !isExpanded
+                                  }))
+                                }
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    setExpandedAdminCategories(prev => ({
+                                      ...prev,
+                                      [categoryName]: !isExpanded
+                                    }));
+                                  }
+                                }}
+                                className={cn(
+                                  "px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 cursor-pointer transition-colors select-none group/cat",
+                                  isExpanded ? "bg-slate-50/70" : "hover:bg-slate-50/60"
+                                )}
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <ChevronDown
+                                    className={cn(
+                                      "w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200",
+                                      !isExpanded && "-rotate-90"
+                                    )}
+                                  />
+                                  <h4 className="font-semibold text-sm text-slate-900 truncate">
+                                    {categoryName}
+                                  </h4>
+                                  <span className="text-xs text-slate-400 tabular-nums shrink-0">
+                                    {prosList.length}
+                                  </span>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setCategoryToDeleteConfirm({
+                                      categoryName,
+                                      prosInCategory: allTabProsInCategory,
+                                      tabType: activeProFilter
+                                    });
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                                  title={`Delete category "${categoryName}"`}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span className="hidden sm:inline">Delete category</span>
+                                </button>
+                              </div>
+
+                              {/* Flat Hairline-Divided Rows (No Nested Cards) */}
+                              {isExpanded && (
+                                <div className="divide-y divide-slate-100 border-t border-slate-100 bg-white">
+                                  {prosList.map(pro => renderAdminProRow(pro))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-slate-100">
+                        {sortedCompletedPros.map(pro => renderAdminProRow(pro))}
+                      </div>
+                    )}
                   </div>
-                ) : (
-                  <div className="grid gap-3.5 w-full max-w-full">
-                    {sortedCompletedPros.map(pro => renderAdminProRow(pro))}
-                  </div>
-                )}
-              </div>
-            );
-          })()}
+                );
+              })()}
+            </div>
           </div>
-        </div>
-      ) : dashboardCategory === 'events' ? (
+        );
+      })() : dashboardCategory === 'events' ? (
         <div className="space-y-4">
           {(activeTab === 'all_events' || activeTab === 'add_event' || activeTab === 'edit_event') && (
             <AdminEventsManager
