@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Calendar, Clock, ChevronLeft, ChevronRight, ArrowRight, X, MapPin, Ticket, ExternalLink } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -155,32 +155,29 @@ const EventSlideCard = React.memo<EventSlideCardProps>(({
   onCardClick,
 }) => {
   return (
-    <div
-      className="shrink-0 snap-center w-[206px] h-[290px] sm:w-[240px] sm:h-[345px] relative select-none"
-      style={{ contain: 'layout style' }}
-    >
+    <div className="shrink-0 w-[206px] h-[290px] sm:w-[240px] sm:h-[345px] relative select-none">
       <div
         ref={(el) => registerCardRef(virtualIdx, el)}
         onClick={(e) => {
           e.stopPropagation();
           onCardClick(event);
         }}
-        className="w-full h-full rounded-2xl overflow-hidden cursor-pointer bg-slate-800 border-2 border-slate-200/80 shadow-sm relative group/card z-10 will-change-transform transform-gpu"
+        className="w-full h-full rounded-2xl overflow-hidden cursor-pointer bg-slate-800 border-2 border-slate-200/80 shadow-sm relative group/card z-10 transform-gpu"
         style={{ contain: 'layout paint' }}
       >
         {/* Reliable Poster Background Image with preload cache & fallback */}
         <EventPosterImage src={event.image} alt={event.title} />
 
-        {/* Continuous GPU-driven active focus ring & warm glow */}
+        {/* Continuous active focus ring & warm glow */}
         <div
           ref={(el) => registerRingRef(virtualIdx, el)}
-          className="absolute inset-0 rounded-[14px] ring-2 ring-inset ring-orange-500 shadow-[inset_0_0_24px_rgba(249,115,22,0.18)] pointer-events-none z-30 opacity-0 will-change-[opacity]"
+          className="absolute inset-0 rounded-[14px] ring-2 ring-inset ring-orange-500 shadow-[inset_0_0_24px_rgba(249,115,22,0.18)] pointer-events-none z-30 opacity-0"
         />
 
         {/* Deep gradient at the bottom for crystal-clear readability with full titles */}
         <div className="absolute bottom-0 left-0 right-0 h-44 sm:h-52 bg-gradient-to-t from-slate-950 via-slate-950/80 to-transparent pointer-events-none" />
 
-        {/* Top Timing Badge — smooth GPU crossfade between inactive white pill and active orange pill */}
+        {/* Top Timing Badge — smooth crossfade between inactive white pill and active orange pill */}
         <div className="absolute top-2.5 left-2.5 z-20 pointer-events-none">
           <div className="relative inline-grid">
             <span className="col-start-1 row-start-1 inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-black shadow-md border bg-white/95 text-slate-800 border-slate-200">
@@ -189,7 +186,7 @@ const EventSlideCard = React.memo<EventSlideCardProps>(({
             <span
               ref={(el) => registerBadgeActiveRef(virtualIdx, el)}
               aria-hidden="true"
-              className="col-start-1 row-start-1 inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-black shadow-md border bg-orange-500 text-white border-orange-400 opacity-0 will-change-[opacity]"
+              className="col-start-1 row-start-1 inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-black shadow-md border bg-orange-500 text-white border-orange-400 opacity-0"
             >
               {formattedDate}
             </span>
@@ -230,48 +227,59 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
   const [currentDate, setCurrentDate] = useState(() => new Date());
   const [selectedEventForModal, setSelectedEventForModal] = useState<Event | null>(null);
 
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const trackRef = useRef<HTMLDivElement>(null);
   const cardRefs = useRef<(HTMLDivElement | null)[]>([]);
   const ringRefs = useRef<(HTMLDivElement | null)[]>([]);
   const badgeActiveRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const dotRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const metricsRef = useRef<{ centers: number[]; snapTargets: number[]; stride: number; containerWidth: number }>({
+  const lastFocusRef = useRef<number[]>([]);
+
+  const metricsRef = useRef<{
+    centers: number[];
+    baseCenter: number;
+    stride: number;
+    containerWidth: number;
+  }>({
     centers: [],
-    snapTargets: [],
-    stride: 240,
+    baseCenter: 0,
+    stride: 220,
     containerWidth: 0,
   });
 
-  const currentIndexRef = useRef<number>(0);
-  const rawScrollIndexRef = useRef<number>(0);
-  const isPausedRef = useRef<boolean>(false);
-  const isPointerDownRef = useRef<boolean>(false);
-  const isAnimatingScrollRef = useRef<boolean>(false);
+  // Continuous GPU track position in pixels (0 = logical event 0 dead-center)
+  const posRef = useRef<number>(0);
+  const springTargetRef = useRef<number>(0);
+  const springVelRef = useRef<number>(0);
+  const isAnimatingRef = useRef<boolean>(false);
   const animRafRef = useRef<number | null>(null);
-  const scrollIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastPaintedScrollLeftRef = useRef<number>(-1);
-  const lastScrollObservedRef = useRef<number>(-1);
+  const wheelSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const currentIndexRef = useRef<number>(0);
+  const isPausedRef = useRef<boolean>(false);
   const lastManualInteractRef = useRef<number>(0);
-  const touchStartRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
-  const touchDraggedRef = useRef<boolean>(false);
-  const mouseDragRef = useRef<{
+  const suppressClickUntilRef = useRef<number>(0);
+
+  const dragRef = useRef<{
     active: boolean;
+    mode: 'none' | 'touch' | 'mouse';
+    axis: 'undecided' | 'horizontal' | 'vertical';
     startX: number;
-    startScrollLeft: number;
-    startVirtualIdx: number;
-    lastX: number;
-    lastTime: number;
-    velocity: number;
-    dragged: boolean;
+    startY: number;
+    startPos: number;
+    startStep: number;
+    moved: boolean;
+    samples: Array<{ x: number; t: number }>;
   }>({
     active: false,
+    mode: 'none',
+    axis: 'undecided',
     startX: 0,
-    startScrollLeft: 0,
-    startVirtualIdx: 0,
-    lastX: 0,
-    lastTime: 0,
-    velocity: 0,
-    dragged: false,
+    startY: 0,
+    startPos: 0,
+    startStep: 0,
+    moved: false,
+    samples: [],
   });
 
   // Keyboard accessibility and body scroll lock when modal is open
@@ -305,7 +313,7 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
   useEffect(() => {
     return () => {
       if (animRafRef.current) cancelAnimationFrame(animRafRef.current);
-      if (scrollIdleTimerRef.current) clearTimeout(scrollIdleTimerRef.current);
+      if (wheelSettleTimerRef.current) clearTimeout(wheelSettleTimerRef.current);
     };
   }, []);
 
@@ -348,30 +356,37 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
   }, [events, currentDate]);
 
   const count = activeEvents.length;
-  // Generous buffer (5 sets for 5+ items, 7 for <=4) so full swipes never hit outer recenter edges
-  const setCount = count <= 1 ? 1 : count <= 4 ? 7 : 5;
-  const middleSetIndex = Math.floor(setCount / 2);
+  // Minimal 3-card clones on each side for seamless infinite wrapping with tiny GPU memory footprint
+  const cloneCount = count <= 1 ? 0 : 3;
 
   const eventsKey = useMemo(
     () => activeEvents.map((e, i) => `${e.id || i}:${e.image || ''}`).join('|'),
     [activeEvents]
   );
 
-  // Buffered sets for seamless infinite sliding while keeping total DOM nodes light on iOS/Android
-  const repeatedEvents = useMemo(() => {
-    if (!activeEvents || activeEvents.length === 0) return [];
-    const list: Event[] = [];
-    for (let s = 0; s < setCount; s++) {
-      list.push(...activeEvents);
-    }
-    return list;
-  }, [activeEvents, setCount]);
-
   // Pre-compute formatted dates once per activeEvents update
   const formattedDates = useMemo(
     () => activeEvents.map((ev) => formatEventDate(ev.start_date, ev.end_date, ev.date)),
     [activeEvents]
   );
+
+  // Lightweight slide list: [last3..last1, ...events, first1..first3]
+  const displaySlides = useMemo(() => {
+    if (!activeEvents || activeEvents.length === 0) return [];
+    if (count === 1) {
+      return [{ event: activeEvents[0], formattedDate: formattedDates[0], key: `${activeEvents[0].id || 0}-0` }];
+    }
+    const list: Array<{ event: Event; formattedDate: string; key: string }> = [];
+    for (let i = -cloneCount; i < count + cloneCount; i++) {
+      const normIdx = ((i % count) + count) % count;
+      list.push({
+        event: activeEvents[normIdx],
+        formattedDate: formattedDates[normIdx],
+        key: `${activeEvents[normIdx].id || normIdx}-${i}`,
+      });
+    }
+    return list;
+  }, [activeEvents, formattedDates, count, cloneCount]);
 
   // Preload & decode unique event poster images up-front so swiped cards appear instantaneously
   useEffect(() => {
@@ -422,79 +437,95 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
   }).current;
 
   const handleCardClick = useRef((event: Event) => {
-    if (touchDraggedRef.current || mouseDragRef.current.dragged) {
-      touchDraggedRef.current = false;
-      mouseDragRef.current.dragged = false;
-      return;
-    }
+    if (performance.now() < suppressClickUntilRef.current) return;
     setSelectedEventForModal(event);
   }).current;
 
-  // Measure untransformed snap slot centers ONCE on layout/resize — zero layout reads during scroll
+  // Measure untransformed slot centers ONCE on mount/resize — zero layout reads during drag/glide
   const measureMetrics = () => {
-    const container = scrollContainerRef.current;
-    if (!container) return;
-    const children = container.children;
-    const containerWidth = container.clientWidth;
+    const viewport = viewportRef.current;
+    const track = trackRef.current;
+    if (!viewport || !track) return;
+    const children = track.children;
+    const containerWidth = viewport.clientWidth;
     const centers: number[] = new Array(children.length);
-    const snapTargets: number[] = new Array(children.length);
     for (let i = 0; i < children.length; i++) {
       const child = children[i] as HTMLElement;
-      const center = child.offsetLeft + child.offsetWidth / 2;
-      centers[i] = center;
-      snapTargets[i] = Math.max(0, Math.round(center - containerWidth / 2));
+      centers[i] = child.offsetLeft + child.offsetWidth / 2;
     }
     const stride =
       centers.length >= 2
         ? Math.max(1, centers[1] - centers[0])
         : children[0]
-          ? (children[0] as HTMLElement).offsetWidth + 16
-          : 240;
+          ? (children[0] as HTMLElement).offsetWidth + 14
+          : 220;
+    const baseCenter = centers[cloneCount] ?? (centers[0] ?? containerWidth / 2);
 
     metricsRef.current = {
       centers,
-      snapTargets,
+      baseCenter,
       stride,
       containerWidth,
     };
   };
 
-  // Pure GPU compositor pass: synchronous with scroll frames, zero vertical bounce, zero React re-renders
-  const applyCardVisuals = (scrollLeftOverride?: number, force = false) => {
-    const container = scrollContainerRef.current;
-    if (!container || count === 0) return;
+  // Single-frame GPU compositor pass: track translate3d + visible cards scale/opacity/ring/pill in 100% lockstep
+  const renderFrame = (rawPos: number, force = false) => {
+    const track = trackRef.current;
+    if (!track || count === 0) return;
 
-    let { centers, stride, containerWidth } = metricsRef.current;
-    if (centers.length !== repeatedEvents.length || containerWidth === 0) {
+    let { centers, baseCenter, stride, containerWidth } = metricsRef.current;
+    if (centers.length !== displaySlides.length || containerWidth === 0) {
       measureMetrics();
-      ({ centers, stride, containerWidth } = metricsRef.current);
+      ({ centers, baseCenter, stride, containerWidth } = metricsRef.current);
       if (centers.length === 0) return;
     }
 
-    const scrollLeft = scrollLeftOverride !== undefined ? scrollLeftOverride : container.scrollLeft;
-    if (!force && Math.abs(scrollLeft - lastPaintedScrollLeftRef.current) < 0.05) {
-      return;
+    let pos = rawPos;
+    let wrapped = false;
+    if (count > 1) {
+      const loopSpan = count * stride;
+      let shift = 0;
+      while (pos < 0) {
+        pos += loopSpan;
+        shift += loopSpan;
+      }
+      while (pos >= loopSpan) {
+        pos -= loopSpan;
+        shift -= loopSpan;
+      }
+      if (shift !== 0) {
+        wrapped = true;
+        springTargetRef.current += shift;
+        dragRef.current.startPos += shift;
+        dragRef.current.startStep += Math.round(shift / stride);
+      }
+    } else {
+      pos = 0;
     }
-    lastPaintedScrollLeftRef.current = scrollLeft;
 
-    const viewportCenter = scrollLeft + containerWidth / 2;
+    posRef.current = pos;
 
-    let minDistance = Infinity;
-    let centeredVirtualIndex = rawScrollIndexRef.current;
+    const viewportTrackCenter = baseCenter + pos;
+    const translateX = containerWidth / 2 - viewportTrackCenter;
+    track.style.transform = `translate3d(${translateX.toFixed(2)}px, 0, 0)`;
+
+    const forceUpdate = force || wrapped;
+    const lastFocus = lastFocusRef.current;
 
     for (let i = 0; i < centers.length; i++) {
-      const dist = Math.abs(centers[i] - viewportCenter);
-      if (dist < minDistance) {
-        minDistance = dist;
-        centeredVirtualIndex = i;
-      }
-
       const cardEl = cardRefs.current[i];
       if (!cardEl) continue;
 
+      const dist = Math.abs(centers[i] - viewportTrackCenter);
       const normalizedDist = Math.min(1, dist / stride);
-      // Smooth bell-curve focus (1 at exact center, 0 once one full stride away)
       const focus = 1 - normalizedDist * normalizedDist * (3 - 2 * normalizedDist);
+
+      if (!forceUpdate && lastFocus[i] !== undefined && Math.abs(focus - lastFocus[i]) < 0.001) {
+        continue;
+      }
+      lastFocus[i] = focus;
+
       const scale = 0.94 + 0.06 * focus;
       const opacity = 0.78 + 0.22 * focus;
 
@@ -503,288 +534,365 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
 
       const ringEl = ringRefs.current[i];
       if (ringEl) {
-        const ringAlpha = Math.max(0, Math.min(1, (focus - 0.45) / 0.55));
+        const ringAlpha = Math.max(0, Math.min(1, (focus - 0.4) / 0.6));
         ringEl.style.opacity = ringAlpha.toFixed(3);
       }
 
       const badgeEl = badgeActiveRefs.current[i];
       if (badgeEl) {
-        const badgeAlpha = Math.max(0, Math.min(1, (focus - 0.35) / 0.65));
+        const badgeAlpha = Math.max(0, Math.min(1, (focus - 0.3) / 0.7));
         badgeEl.style.opacity = badgeAlpha.toFixed(3);
       }
     }
 
-    if (centeredVirtualIndex !== rawScrollIndexRef.current) {
-      rawScrollIndexRef.current = centeredVirtualIndex;
-      const normalizedIndex = ((centeredVirtualIndex % count) + count) % count;
-      if (normalizedIndex !== currentIndexRef.current) {
-        currentIndexRef.current = normalizedIndex;
-        updateActiveDot(normalizedIndex);
+    if (count > 1) {
+      const centeredIdx = ((Math.round(pos / stride) % count) + count) % count;
+      if (centeredIdx !== currentIndexRef.current) {
+        currentIndexRef.current = centeredIdx;
+        updateActiveDot(centeredIdx);
       }
     }
   };
 
-  const getCenteredScrollLeftForVirtualIndex = (vIndex: number): number | null => {
-    const container = scrollContainerRef.current;
-    if (!container) return null;
-    if (metricsRef.current.snapTargets.length !== repeatedEvents.length || metricsRef.current.containerWidth === 0) {
-      measureMetrics();
-    }
-    const target = metricsRef.current.snapTargets[vIndex];
-    if (target === undefined) return null;
-    return target;
-  };
-
-  // Edge-only silent loop recentering: NEVER runs mid-scroll or on the first swipe.
-  // Only teleports back to the middle buffer set once completely at rest near the outer track ends.
-  const normalizeToMiddleSet = (force = false) => {
-    const container = scrollContainerRef.current;
-    if (!container || count <= 1 || isPointerDownRef.current || isAnimatingScrollRef.current || mouseDragRef.current.active) return;
-
-    const currentIdx = rawScrollIndexRef.current;
-    const isNearOuterEdge = currentIdx < count || currentIdx >= (setCount - 1) * count;
-    if (!force && !isNearOuterEdge) return;
-
-    const normalized = ((currentIdx % count) + count) % count;
-    const targetIdx = middleSetIndex * count + normalized;
-
-    if (targetIdx !== currentIdx) {
-      const targetLeft = getCenteredScrollLeftForVirtualIndex(targetIdx);
-      if (targetLeft !== null) {
-        container.style.scrollSnapType = 'none';
-        container.scrollLeft = targetLeft;
-        rawScrollIndexRef.current = targetIdx;
-        applyCardVisuals(targetLeft, true);
-        requestAnimationFrame(() => {
-          if (scrollContainerRef.current && !isAnimatingScrollRef.current && !mouseDragRef.current.active) {
-            scrollContainerRef.current.style.scrollSnapType = '';
-          }
-        });
-      }
-    }
-  };
-
-  const cancelProgrammaticScroll = () => {
+  const stopSpring = () => {
     if (animRafRef.current) {
       cancelAnimationFrame(animRafRef.current);
       animRafRef.current = null;
     }
-    if (isAnimatingScrollRef.current) {
-      isAnimatingScrollRef.current = false;
-      if (scrollContainerRef.current && !mouseDragRef.current.active) {
-        scrollContainerRef.current.style.scrollSnapType = '';
-      }
-    }
+    isAnimatingRef.current = false;
+    springVelRef.current = 0;
   };
 
-  // Silky 60/120fps rAF quartic ease-out scroll for auto-rotation, arrows, dots, and mouse-drag release
-  const scrollToVirtualIndex = (vIndex: number, smooth = true) => {
-    const container = scrollContainerRef.current;
-    if (!container || count === 0) return;
-
-    const clampedTarget = Math.max(0, Math.min(repeatedEvents.length - 1, vIndex));
-    const targetLeft = getCenteredScrollLeftForVirtualIndex(clampedTarget);
-    if (targetLeft === null) return;
-
-    cancelProgrammaticScroll();
+  // Analytically exact critically-damped monotonic glide (60/90/120Hz frame-rate independent, ZERO bounce/overshoot)
+  const animateToPos = (targetPos: number, initialVelocityPxPerSec = 0) => {
+    if (count <= 1) {
+      renderFrame(0, true);
+      return;
+    }
 
     const prefersReducedMotion =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-    if (!smooth || prefersReducedMotion) {
-      container.style.scrollSnapType = 'none';
-      container.scrollLeft = targetLeft;
-      rawScrollIndexRef.current = clampedTarget;
-      const norm = ((clampedTarget % count) + count) % count;
-      currentIndexRef.current = norm;
-      updateActiveDot(norm);
-      applyCardVisuals(targetLeft, true);
-      requestAnimationFrame(() => {
-        if (scrollContainerRef.current && !isAnimatingScrollRef.current && !mouseDragRef.current.active) {
-          scrollContainerRef.current.style.scrollSnapType = '';
-        }
-      });
+    if (prefersReducedMotion) {
+      stopSpring();
+      renderFrame(targetPos, true);
       return;
     }
 
-    const startLeft = container.scrollLeft;
-    const distance = targetLeft - startLeft;
-    if (Math.abs(distance) < 1) {
-      container.scrollLeft = targetLeft;
-      container.style.scrollSnapType = '';
-      rawScrollIndexRef.current = clampedTarget;
-      applyCardVisuals(targetLeft, true);
-      normalizeToMiddleSet();
+    if (animRafRef.current) {
+      cancelAnimationFrame(animRafRef.current);
+      animRafRef.current = null;
+    }
+
+    const omega = 13.5; // Crisp, silky deceleration (~320-400ms settle)
+    const dist = targetPos - posRef.current;
+
+    if (Math.abs(dist) < 0.25 && Math.abs(initialVelocityPxPerSec) < 10) {
+      isAnimatingRef.current = false;
+      springVelRef.current = 0;
+      renderFrame(targetPos, true);
       return;
     }
 
-    const duration = Math.min(520, Math.max(320, 360 + Math.abs(distance) * 0.14));
-    const startTime = performance.now();
-    isAnimatingScrollRef.current = true;
-    container.style.scrollSnapType = 'none';
+    // Clamp inward velocity <= 0.94 * omega * |dist| so overshoot is mathematically impossible
+    let v0 = initialVelocityPxPerSec;
+    if (v0 * dist > 0) {
+      const maxMonotonicVel = 0.94 * omega * Math.abs(dist);
+      if (Math.abs(v0) > maxMonotonicVel) {
+        v0 = Math.sign(v0) * maxMonotonicVel;
+      }
+    } else if (Math.abs(v0) > 1200) {
+      v0 = Math.sign(v0) * 1200;
+    }
+
+    springTargetRef.current = targetPos;
+    springVelRef.current = v0;
+    isAnimatingRef.current = true;
+
+    let lastTime = performance.now();
 
     const step = (now: number) => {
-      if (!scrollContainerRef.current || isPointerDownRef.current || mouseDragRef.current.active) {
-        cancelProgrammaticScroll();
+      if (dragRef.current.active) {
+        stopSpring();
         return;
       }
 
-      const elapsed = now - startTime;
-      const progress = Math.min(1, elapsed / duration);
-      // Smooth quartic ease-out for effortless deceleration with zero overshoot
-      const eased = 1 - Math.pow(1 - progress, 4);
-      const nextLeft = startLeft + distance * eased;
+      const dt = Math.min(0.032, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
 
-      scrollContainerRef.current.scrollLeft = nextLeft;
-      applyCardVisuals(nextLeft);
+      const x = posRef.current;
+      const target = springTargetRef.current;
+      const v = springVelRef.current;
+      const delta = x - target;
+      const exp = Math.exp(-omega * dt);
 
-      if (progress < 1) {
-        animRafRef.current = requestAnimationFrame(step);
-      } else {
+      const newDelta = (delta + (v + omega * delta) * dt) * exp;
+      const newV = (v - omega * (v + omega * delta) * dt) * exp;
+      const nextPos = target + newDelta;
+
+      springVelRef.current = newV;
+      renderFrame(nextPos);
+
+      if (Math.abs(posRef.current - springTargetRef.current) < 0.15 && Math.abs(springVelRef.current) < 4) {
         animRafRef.current = null;
-        isAnimatingScrollRef.current = false;
-        scrollContainerRef.current.scrollLeft = targetLeft;
-        rawScrollIndexRef.current = clampedTarget;
-        const norm = ((clampedTarget % count) + count) % count;
-        if (norm !== currentIndexRef.current) {
-          currentIndexRef.current = norm;
-          updateActiveDot(norm);
-        }
-        applyCardVisuals(targetLeft, true);
-        // Restore snap on next frame after landing on exact integer snap target (zero post-snap jump)
-        requestAnimationFrame(() => {
-          if (scrollContainerRef.current && !isAnimatingScrollRef.current && !mouseDragRef.current.active) {
-            scrollContainerRef.current.style.scrollSnapType = '';
-            normalizeToMiddleSet();
-          }
-        });
+        isAnimatingRef.current = false;
+        springVelRef.current = 0;
+        renderFrame(springTargetRef.current, true);
+        return;
       }
+
+      animRafRef.current = requestAnimationFrame(step);
     };
 
     animRafRef.current = requestAnimationFrame(step);
   };
 
-  // Center strictly on middle set start card upon mounting or when events list updates
+  // Compute smoothed release velocity (px/ms) from recent touch/pointer samples
+  const computeReleaseVelocity = (samples: Array<{ x: number; t: number }>, now: number): number => {
+    if (samples.length < 2) return 0;
+    const latest = samples[samples.length - 1];
+    if (now - latest.t > 85) return 0; // User held finger still before releasing
+    const cutoff = now - 100;
+    let oldest = samples[0];
+    for (let i = samples.length - 1; i >= 0; i--) {
+      if (samples[i].t >= cutoff) {
+        oldest = samples[i];
+      } else {
+        break;
+      }
+    }
+    const dt = latest.t - oldest.t;
+    if (dt < 4) return 0;
+    return (latest.x - oldest.x) / dt;
+  };
+
+  const finishDragAndGlide = () => {
+    const drag = dragRef.current;
+    if (!drag.active) return;
+
+    const wasHorizontal = drag.axis === 'horizontal' || drag.moved;
+    const startStep = drag.startStep;
+    const now = performance.now();
+    const fingerVelX = computeReleaseVelocity(drag.samples, now); // px/ms (+ = right, - = left)
+
+    drag.active = false;
+    drag.mode = 'none';
+    drag.axis = 'undecided';
+    drag.samples = [];
+    isPausedRef.current = false;
+    lastManualInteractRef.current = Date.now();
+
+    if (viewportRef.current) {
+      viewportRef.current.classList.remove('cursor-grabbing');
+      viewportRef.current.classList.add('md:cursor-grab');
+    }
+
+    if (wasHorizontal) {
+      suppressClickUntilRef.current = now + 140;
+    }
+
+    if (count <= 1) {
+      renderFrame(0, true);
+      return;
+    }
+
+    const { stride } = metricsRef.current;
+    const posVelPxPerMs = -fingerVelX; // moving finger left increases pos
+    const clampedMomentum = Math.max(-stride * 2.4, Math.min(stride * 2.4, posVelPxPerMs * 165));
+    const projectedPos = posRef.current + clampedMomentum;
+    let targetStep = Math.round(projectedPos / stride);
+
+    // Ensure crisp single-card advance on quick short flicks
+    if (targetStep === startStep && Math.abs(posVelPxPerMs) > 0.24) {
+      targetStep = startStep + (posVelPxPerMs > 0 ? 1 : -1);
+    } else if (targetStep === startStep) {
+      const dragDelta = posRef.current - startStep * stride;
+      if (dragDelta > stride * 0.28) targetStep = startStep + 1;
+      else if (dragDelta < -stride * 0.28) targetStep = startStep - 1;
+    }
+
+    animateToPos(targetStep * stride, posVelPxPerMs * 1000);
+  };
+
+  // Keep latest handlers accessible inside non-passive native touch/wheel listeners
+  const gestureHandlersRef = useRef({
+    renderFrame,
+    stopSpring,
+    animateToPos,
+    finishDragAndGlide,
+  });
+  gestureHandlersRef.current = {
+    renderFrame,
+    stopSpring,
+    animateToPos,
+    finishDragAndGlide,
+  };
+
+  // Attach non-passive touch & horizontal wheel listeners directly to viewport for 0ms iOS Safari tracking
   useEffect(() => {
-    if (count === 0 || !scrollContainerRef.current) return;
-    cardRefs.current.length = repeatedEvents.length;
-    ringRefs.current.length = repeatedEvents.length;
-    badgeActiveRefs.current.length = repeatedEvents.length;
+    const viewport = viewportRef.current;
+    if (!viewport || count <= 1) return;
 
-    const timer = requestAnimationFrame(() => {
-      measureMetrics();
-      const initialVirtualIndex = count > 1 ? middleSetIndex * count : 0;
-      scrollToVirtualIndex(initialVirtualIndex, false);
-    });
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      const now = performance.now();
+      gestureHandlersRef.current.stopSpring();
+      if (wheelSettleTimerRef.current) clearTimeout(wheelSettleTimerRef.current);
 
-    return () => cancelAnimationFrame(timer);
-  }, [eventsKey, count, middleSetIndex, repeatedEvents.length]);
+      isPausedRef.current = true;
+      lastManualInteractRef.current = Date.now();
+      const stride = metricsRef.current.stride || 220;
+
+      dragRef.current = {
+        active: true,
+        mode: 'touch',
+        axis: 'undecided',
+        startX: touch.clientX,
+        startY: touch.clientY,
+        startPos: posRef.current,
+        startStep: Math.round(posRef.current / stride),
+        moved: false,
+        samples: [{ x: touch.clientX, t: now }],
+      };
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      const drag = dragRef.current;
+      if (!drag.active || drag.mode !== 'touch' || e.touches.length !== 1) return;
+
+      const touch = e.touches[0];
+      const dx = touch.clientX - drag.startX;
+      const dy = touch.clientY - drag.startY;
+
+      if (drag.axis === 'undecided') {
+        if (Math.abs(dx) < 5 && Math.abs(dy) < 5) return;
+        if (Math.abs(dy) > Math.abs(dx) * 1.05) {
+          // Vertical scroll gesture: release immediately so native page scrolling is 100% untouched
+          drag.axis = 'vertical';
+          drag.active = false;
+          drag.mode = 'none';
+          isPausedRef.current = false;
+          const stride = metricsRef.current.stride || 220;
+          const nearest = Math.round(posRef.current / stride) * stride;
+          if (Math.abs(posRef.current - nearest) > 0.5) {
+            gestureHandlersRef.current.animateToPos(nearest, 0);
+          }
+          return;
+        }
+        drag.axis = 'horizontal';
+      }
+
+      if (drag.axis === 'horizontal') {
+        if (e.cancelable) e.preventDefault();
+        drag.moved = true;
+        const now = performance.now();
+        drag.samples.push({ x: touch.clientX, t: now });
+        if (drag.samples.length > 6) drag.samples.shift();
+
+        // Direct 1:1 finger tracking + card visuals updated in the exact same frame
+        gestureHandlersRef.current.renderFrame(drag.startPos - dx);
+      }
+    };
+
+    const onTouchEndOrCancel = () => {
+      const drag = dragRef.current;
+      if (!drag.active || drag.mode !== 'touch') return;
+      gestureHandlersRef.current.finishDragAndGlide();
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      // Only handle predominantly horizontal trackpad swipes; keep vertical page scroll native
+      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) || Math.abs(e.deltaX) < 1) return;
+      e.preventDefault();
+      lastManualInteractRef.current = Date.now();
+      gestureHandlersRef.current.stopSpring();
+
+      const nextPos = posRef.current + e.deltaX;
+      gestureHandlersRef.current.renderFrame(nextPos);
+
+      if (wheelSettleTimerRef.current) clearTimeout(wheelSettleTimerRef.current);
+      wheelSettleTimerRef.current = setTimeout(() => {
+        const stride = metricsRef.current.stride || 220;
+        const targetStep = Math.round(posRef.current / stride);
+        gestureHandlersRef.current.animateToPos(targetStep * stride, 0);
+      }, 95);
+    };
+
+    viewport.addEventListener('touchstart', onTouchStart, { passive: true });
+    viewport.addEventListener('touchmove', onTouchMove, { passive: false });
+    viewport.addEventListener('touchend', onTouchEndOrCancel, { passive: true });
+    viewport.addEventListener('touchcancel', onTouchEndOrCancel, { passive: true });
+    viewport.addEventListener('wheel', onWheel, { passive: false });
+
+    return () => {
+      viewport.removeEventListener('touchstart', onTouchStart);
+      viewport.removeEventListener('touchmove', onTouchMove);
+      viewport.removeEventListener('touchend', onTouchEndOrCancel);
+      viewport.removeEventListener('touchcancel', onTouchEndOrCancel);
+      viewport.removeEventListener('wheel', onWheel);
+    };
+  }, [count]);
+
+  // Center strictly on event 0 synchronously before first paint upon mounting or when events list updates
+  useLayoutEffect(() => {
+    if (count === 0 || !viewportRef.current) return;
+    cardRefs.current.length = displaySlides.length;
+    ringRefs.current.length = displaySlides.length;
+    badgeActiveRefs.current.length = displaySlides.length;
+    lastFocusRef.current = new Array(displaySlides.length);
+
+    stopSpring();
+    measureMetrics();
+    currentIndexRef.current = 0;
+    updateActiveDot(0);
+    renderFrame(0, true);
+  }, [eventsKey, count, displaySlides.length]);
 
   // Keep cached metrics & active card centered if container width changes
   useEffect(() => {
-    const container = scrollContainerRef.current;
-    if (!container || count === 0 || typeof ResizeObserver === 'undefined') return;
+    const viewport = viewportRef.current;
+    if (!viewport || count === 0 || typeof ResizeObserver === 'undefined') return;
 
-    let lastWidth = container.clientWidth;
+    let lastWidth = viewport.clientWidth;
     const ro = new ResizeObserver(() => {
-      if (!scrollContainerRef.current || isPointerDownRef.current || isAnimatingScrollRef.current) return;
-      const nextWidth = scrollContainerRef.current.clientWidth;
+      if (!viewportRef.current || dragRef.current.active) return;
+      const nextWidth = viewportRef.current.clientWidth;
       if (Math.abs(nextWidth - lastWidth) > 2) {
         lastWidth = nextWidth;
+        stopSpring();
         measureMetrics();
-        scrollToVirtualIndex(rawScrollIndexRef.current, false);
+        const { stride } = metricsRef.current;
+        renderFrame(currentIndexRef.current * stride, true);
       }
     });
-    ro.observe(container);
+    ro.observe(viewport);
     return () => ro.disconnect();
-  }, [count, repeatedEvents.length]);
+  }, [count, displaySlides.length]);
 
-  // Listen for native scrollend (modern iOS Safari, Android Chrome, Desktop) for zero-jank edge recentering
-  useEffect(() => {
-    const container = scrollContainerRef.current;
-    if (!container || count <= 1) return;
-    const onScrollEnd = () => {
-      if (!isPointerDownRef.current && !isAnimatingScrollRef.current && !mouseDragRef.current.active) {
-        if (scrollIdleTimerRef.current) clearTimeout(scrollIdleTimerRef.current);
-        applyCardVisuals();
-        normalizeToMiddleSet();
-      }
-    };
-    container.addEventListener('scrollend', onScrollEnd, { passive: true });
-    return () => container.removeEventListener('scrollend', onScrollEnd);
-  }, [count, middleSetIndex, setCount]);
-
-  // Zero-lag synchronous scroll listener (scroll events are already frame-aligned; avoids 1-frame rAF pop)
-  const handleScroll = () => {
-    const container = scrollContainerRef.current;
-    if (!container) return;
-
-    if (!isAnimatingScrollRef.current) {
-      applyCardVisuals();
-    }
-
-    // Fallback idle detection ONLY for older browsers without native scrollend
-    const supportsScrollEnd = typeof window !== 'undefined' && 'onscrollend' in window;
-    if (!supportsScrollEnd && !isAnimatingScrollRef.current && !isPointerDownRef.current && !mouseDragRef.current.active) {
-      if (scrollIdleTimerRef.current) clearTimeout(scrollIdleTimerRef.current);
-      lastScrollObservedRef.current = container.scrollLeft;
-      scrollIdleTimerRef.current = setTimeout(() => {
-        if (
-          scrollContainerRef.current &&
-          Math.abs(scrollContainerRef.current.scrollLeft - lastScrollObservedRef.current) < 0.5
-        ) {
-          normalizeToMiddleSet();
-        }
-      }, 220);
-    }
-  };
-
-  // Step forward or backward cleanly so we never hit a track edge
+  // Step forward or backward cleanly (supports rapid clicks with smooth velocity blending)
   const stepCarousel = (delta: 1 | -1) => {
     if (count <= 1) return;
-    const currentIdx = rawScrollIndexRef.current;
-    let baseIdx = currentIdx;
-
-    if (currentIdx + delta < 1 || currentIdx + delta >= repeatedEvents.length - 1) {
-      const norm = ((currentIdx % count) + count) % count;
-      baseIdx = middleSetIndex * count + norm;
-      const resetLeft = getCenteredScrollLeftForVirtualIndex(baseIdx);
-      if (resetLeft !== null && scrollContainerRef.current) {
-        scrollContainerRef.current.style.scrollSnapType = 'none';
-        scrollContainerRef.current.scrollLeft = resetLeft;
-        rawScrollIndexRef.current = baseIdx;
-        applyCardVisuals(resetLeft, true);
-      }
-    }
-
-    scrollToVirtualIndex(baseIdx + delta, true);
+    const { stride } = metricsRef.current;
+    const basePos = isAnimatingRef.current ? springTargetRef.current : posRef.current;
+    const nextStep = Math.round(basePos / stride) + delta;
+    animateToPos(nextStep * stride, springVelRef.current);
   };
 
   // Smooth shortest-path jump when tapping pagination dots
   const jumpToEventIndex = (targetNormIdx: number) => {
     if (count <= 1) return;
-    const currentIdx = rawScrollIndexRef.current;
-    const currentNorm = ((currentIdx % count) + count) % count;
+    const { stride } = metricsRef.current;
+    const currentStep = Math.round(posRef.current / stride);
+    const currentNorm = ((currentStep % count) + count) % count;
     if (targetNormIdx === currentNorm) return;
 
     let diff = targetNormIdx - currentNorm;
     if (diff > count / 2) diff -= count;
     if (diff < -count / 2) diff += count;
 
-    let baseIdx = currentIdx;
-    if (baseIdx + diff < 1 || baseIdx + diff >= repeatedEvents.length - 1) {
-      baseIdx = middleSetIndex * count + currentNorm;
-      const resetLeft = getCenteredScrollLeftForVirtualIndex(baseIdx);
-      if (resetLeft !== null && scrollContainerRef.current) {
-        scrollContainerRef.current.style.scrollSnapType = 'none';
-        scrollContainerRef.current.scrollLeft = resetLeft;
-        rawScrollIndexRef.current = baseIdx;
-        applyCardVisuals(resetLeft, true);
-      }
-    }
-
-    scrollToVirtualIndex(baseIdx + diff, true);
+    animateToPos((currentStep + diff) * stride, springVelRef.current);
   };
 
   // Auto-rotation every 6 seconds in continuous infinite loop
@@ -793,11 +901,10 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
 
     const autoScrollTimer = setInterval(() => {
       if (
-        !scrollContainerRef.current ||
+        !viewportRef.current ||
         isPausedRef.current ||
-        isPointerDownRef.current ||
-        isAnimatingScrollRef.current ||
-        mouseDragRef.current.active
+        dragRef.current.active ||
+        isAnimatingRef.current
       ) {
         return;
       }
@@ -806,7 +913,7 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
     }, 6000);
 
     return () => clearInterval(autoScrollTimer);
-  }, [count, selectedEventForModal, middleSetIndex]);
+  }, [count, selectedEventForModal]);
 
   if (loading) {
     return (
@@ -882,157 +989,73 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
         </button>
       </div>
 
-      {/* Hardware-accelerated Native Scroll-Snap Track with 60/120fps Continuous Focus */}
+      {/* GPU-composited translate3d Carousel Track — 0ms frame lockstep on iOS/Android/Desktop */}
       <div className="relative z-10 w-full flex-1 flex items-center py-1 overflow-hidden min-h-[320px]">
         <div
-          ref={scrollContainerRef}
-          onScroll={handleScroll}
+          ref={viewportRef}
           onPointerDown={(e) => {
+            if (e.pointerType !== 'mouse' || e.button !== 0 || count <= 1) return;
             lastManualInteractRef.current = Date.now();
-            cancelProgrammaticScroll();
-            if (e.pointerType === 'mouse' && e.button === 0 && scrollContainerRef.current) {
-              const now = performance.now();
-              mouseDragRef.current = {
-                active: true,
-                startX: e.clientX,
-                startScrollLeft: scrollContainerRef.current.scrollLeft,
-                startVirtualIdx: rawScrollIndexRef.current,
-                lastX: e.clientX,
-                lastTime: now,
-                velocity: 0,
-                dragged: false,
-              };
-              scrollContainerRef.current.style.scrollSnapType = 'none';
-              scrollContainerRef.current.classList.add('cursor-grabbing');
-              scrollContainerRef.current.classList.remove('md:cursor-grab');
+            stopSpring();
+            const now = performance.now();
+            const stride = metricsRef.current.stride || 220;
+            dragRef.current = {
+              active: true,
+              mode: 'mouse',
+              axis: 'horizontal',
+              startX: e.clientX,
+              startY: e.clientY,
+              startPos: posRef.current,
+              startStep: Math.round(posRef.current / stride),
+              moved: false,
+              samples: [{ x: e.clientX, t: now }],
+            };
+            isPausedRef.current = true;
+            if (viewportRef.current) {
+              viewportRef.current.classList.add('cursor-grabbing');
+              viewportRef.current.classList.remove('md:cursor-grab');
             }
           }}
           onPointerMove={(e) => {
-            if (!mouseDragRef.current.active || !scrollContainerRef.current) return;
+            const drag = dragRef.current;
+            if (!drag.active || drag.mode !== 'mouse') return;
+            const dx = e.clientX - drag.startX;
+            if (Math.abs(dx) > 5) drag.moved = true;
             const now = performance.now();
-            const dx = e.clientX - mouseDragRef.current.startX;
-            const dt = Math.max(1, now - mouseDragRef.current.lastTime);
-            mouseDragRef.current.velocity = (e.clientX - mouseDragRef.current.lastX) / dt;
-            mouseDragRef.current.lastX = e.clientX;
-            mouseDragRef.current.lastTime = now;
-
-            if (Math.abs(dx) > 5) {
-              mouseDragRef.current.dragged = true;
-            }
-            const nextLeft = mouseDragRef.current.startScrollLeft - dx;
-            scrollContainerRef.current.scrollLeft = nextLeft;
-            applyCardVisuals(nextLeft);
+            drag.samples.push({ x: e.clientX, t: now });
+            if (drag.samples.length > 6) drag.samples.shift();
+            renderFrame(drag.startPos - dx);
           }}
           onPointerUp={() => {
-            if (!mouseDragRef.current.active) return;
-            const { dragged: wasDragged, startVirtualIdx, startScrollLeft, velocity } = mouseDragRef.current;
-            mouseDragRef.current.active = false;
-            lastManualInteractRef.current = Date.now();
-            if (scrollContainerRef.current) {
-              scrollContainerRef.current.classList.remove('cursor-grabbing');
-              scrollContainerRef.current.classList.add('md:cursor-grab');
-            }
-            if (wasDragged && scrollContainerRef.current) {
-              // Do NOT re-enable scrollSnapType before smooth ease-out completes (prevents snap jolt)
-              let targetIdx = rawScrollIndexRef.current;
-              const dragOffset = scrollContainerRef.current.scrollLeft - startScrollLeft;
-              if (targetIdx === startVirtualIdx) {
-                if (velocity < -0.3 || dragOffset > metricsRef.current.stride * 0.25) {
-                  targetIdx = startVirtualIdx + 1;
-                } else if (velocity > 0.3 || dragOffset < -metricsRef.current.stride * 0.25) {
-                  targetIdx = startVirtualIdx - 1;
-                }
-              }
-              scrollToVirtualIndex(targetIdx, true);
-              setTimeout(() => {
-                mouseDragRef.current.dragged = false;
-              }, 80);
-            } else if (scrollContainerRef.current) {
-              scrollContainerRef.current.style.scrollSnapType = '';
+            if (dragRef.current.active && dragRef.current.mode === 'mouse') {
+              finishDragAndGlide();
             }
           }}
           onPointerLeave={() => {
-            if (!mouseDragRef.current.active) return;
-            const wasDragged = mouseDragRef.current.dragged;
-            mouseDragRef.current.active = false;
-            if (scrollContainerRef.current) {
-              scrollContainerRef.current.classList.remove('cursor-grabbing');
-              scrollContainerRef.current.classList.add('md:cursor-grab');
-            }
-            if (wasDragged) {
-              scrollToVirtualIndex(rawScrollIndexRef.current, true);
-              setTimeout(() => {
-                mouseDragRef.current.dragged = false;
-              }, 80);
-            } else if (scrollContainerRef.current) {
-              scrollContainerRef.current.style.scrollSnapType = '';
+            if (dragRef.current.active && dragRef.current.mode === 'mouse') {
+              finishDragAndGlide();
             }
           }}
-          onWheel={() => {
-            lastManualInteractRef.current = Date.now();
-            cancelProgrammaticScroll();
-          }}
-          onTouchStart={(e) => {
-            isPointerDownRef.current = true;
-            isPausedRef.current = true;
-            touchDraggedRef.current = false;
-            lastManualInteractRef.current = Date.now();
-            touchStartRef.current = {
-              x: e.touches[0].clientX,
-              y: e.touches[0].clientY,
-            };
-            cancelProgrammaticScroll();
-            if (scrollIdleTimerRef.current) clearTimeout(scrollIdleTimerRef.current);
-          }}
-          onTouchMove={(e) => {
-            const dx = Math.abs(e.touches[0].clientX - touchStartRef.current.x);
-            const dy = Math.abs(e.touches[0].clientY - touchStartRef.current.y);
-            if (dx > 8 || dy > 8) {
-              touchDraggedRef.current = true;
-            }
-          }}
-          onTouchEnd={() => {
-            isPointerDownRef.current = false;
-            isPausedRef.current = false;
-            lastManualInteractRef.current = Date.now();
-            const supportsScrollEnd = typeof window !== 'undefined' && 'onscrollend' in window;
-            if (!supportsScrollEnd && scrollContainerRef.current) {
-              if (scrollIdleTimerRef.current) clearTimeout(scrollIdleTimerRef.current);
-              lastScrollObservedRef.current = scrollContainerRef.current.scrollLeft;
-              scrollIdleTimerRef.current = setTimeout(() => {
-                if (
-                  scrollContainerRef.current &&
-                  Math.abs(scrollContainerRef.current.scrollLeft - lastScrollObservedRef.current) < 0.5
-                ) {
-                  normalizeToMiddleSet();
-                }
-              }, 260);
-            }
-          }}
-          onTouchCancel={() => {
-            isPointerDownRef.current = false;
-            isPausedRef.current = false;
-          }}
-          className="w-full flex items-center gap-3.5 sm:gap-5 overflow-x-auto snap-x snap-mandatory overscroll-x-contain py-3 px-[calc(50%-103px)] sm:px-[calc(50%-120px)] md:cursor-grab [&::-webkit-scrollbar]:hidden"
-          style={{
-            WebkitOverflowScrolling: 'touch',
-            scrollbarWidth: 'none',
-            msOverflowStyle: 'none',
-            willChange: 'scroll-position',
-          }}
+          className="w-full overflow-hidden py-3 md:cursor-grab select-none"
+          style={{ touchAction: 'pan-y' }}
         >
-          {repeatedEvents.map((event, virtualIdx) => (
-            <EventSlideCard
-              key={`${event.id || 'evt'}-${virtualIdx}`}
-              event={event}
-              formattedDate={formattedDates[virtualIdx % count]}
-              virtualIdx={virtualIdx}
-              registerCardRef={registerCardRef}
-              registerRingRef={registerRingRef}
-              registerBadgeActiveRef={registerBadgeActiveRef}
-              onCardClick={handleCardClick}
-            />
-          ))}
+          <div
+            ref={trackRef}
+            className="flex items-center gap-3.5 sm:gap-5 will-change-transform transform-gpu"
+          >
+            {displaySlides.map((slide, virtualIdx) => (
+              <EventSlideCard
+                key={slide.key}
+                event={slide.event}
+                formattedDate={slide.formattedDate}
+                virtualIdx={virtualIdx}
+                registerCardRef={registerCardRef}
+                registerRingRef={registerRingRef}
+                registerBadgeActiveRef={registerBadgeActiveRef}
+                onCardClick={handleCardClick}
+              />
+            ))}
+          </div>
         </div>
 
         {/* Desktop hover navigation arrows */}
