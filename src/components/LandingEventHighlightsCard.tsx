@@ -156,62 +156,65 @@ const EventSlideCard = React.memo<EventSlideCardProps>(({
 }) => {
   return (
     <div
-      ref={(el) => registerCardRef(virtualIdx, el)}
-      onClick={(e) => {
-        e.stopPropagation();
-        onCardClick(event);
-      }}
-      className="shrink-0 snap-center w-[205px] h-[290px] sm:w-[240px] sm:h-[345px] rounded-2xl overflow-hidden cursor-pointer bg-slate-800 border-2 border-slate-200/80 shadow-sm relative group/card select-none z-10 will-change-transform transform-gpu"
-      style={{ contain: 'layout paint' }}
+      className="shrink-0 snap-center w-[206px] h-[290px] sm:w-[240px] sm:h-[345px] relative select-none"
+      style={{ contain: 'layout style' }}
     >
-      {/* Reliable Poster Background Image with preload cache & fallback */}
-      <EventPosterImage src={event.image} alt={event.title} />
-
-      {/* Continuous GPU-driven active focus ring & warm glow */}
       <div
-        ref={(el) => registerRingRef(virtualIdx, el)}
-        className="absolute inset-0 rounded-[14px] ring-2 ring-inset ring-orange-500 shadow-[inset_0_0_24px_rgba(249,115,22,0.18)] pointer-events-none z-30 will-change-[opacity]"
-        style={{ opacity: 0 }}
-      />
+        ref={(el) => registerCardRef(virtualIdx, el)}
+        onClick={(e) => {
+          e.stopPropagation();
+          onCardClick(event);
+        }}
+        className="w-full h-full rounded-2xl overflow-hidden cursor-pointer bg-slate-800 border-2 border-slate-200/80 shadow-sm relative group/card z-10 will-change-transform transform-gpu"
+        style={{ contain: 'layout paint' }}
+      >
+        {/* Reliable Poster Background Image with preload cache & fallback */}
+        <EventPosterImage src={event.image} alt={event.title} />
 
-      {/* Deep gradient at the bottom for crystal-clear readability with full titles */}
-      <div className="absolute bottom-0 left-0 right-0 h-44 sm:h-52 bg-gradient-to-t from-slate-950 via-slate-950/80 to-transparent pointer-events-none" />
+        {/* Continuous GPU-driven active focus ring & warm glow */}
+        <div
+          ref={(el) => registerRingRef(virtualIdx, el)}
+          className="absolute inset-0 rounded-[14px] ring-2 ring-inset ring-orange-500 shadow-[inset_0_0_24px_rgba(249,115,22,0.18)] pointer-events-none z-30 opacity-0 will-change-[opacity]"
+        />
 
-      {/* Top Timing Badge — smooth GPU crossfade between inactive white pill and active orange pill */}
-      <div className="absolute top-2.5 left-2.5 z-20 pointer-events-none">
-        <div className="relative inline-grid">
-          <span className="col-start-1 row-start-1 inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-black shadow-md border bg-white/95 text-slate-800 border-slate-200">
-            {formattedDate}
-          </span>
-          <span
-            ref={(el) => registerBadgeActiveRef(virtualIdx, el)}
-            aria-hidden="true"
-            className="col-start-1 row-start-1 inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-black shadow-md border bg-orange-500 text-white border-orange-400 will-change-[opacity]"
-            style={{ opacity: 0 }}
-          >
-            {formattedDate}
-          </span>
+        {/* Deep gradient at the bottom for crystal-clear readability with full titles */}
+        <div className="absolute bottom-0 left-0 right-0 h-44 sm:h-52 bg-gradient-to-t from-slate-950 via-slate-950/80 to-transparent pointer-events-none" />
+
+        {/* Top Timing Badge — smooth GPU crossfade between inactive white pill and active orange pill */}
+        <div className="absolute top-2.5 left-2.5 z-20 pointer-events-none">
+          <div className="relative inline-grid">
+            <span className="col-start-1 row-start-1 inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-black shadow-md border bg-white/95 text-slate-800 border-slate-200">
+              {formattedDate}
+            </span>
+            <span
+              ref={(el) => registerBadgeActiveRef(virtualIdx, el)}
+              aria-hidden="true"
+              className="col-start-1 row-start-1 inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-black shadow-md border bg-orange-500 text-white border-orange-400 opacity-0 will-change-[opacity]"
+            >
+              {formattedDate}
+            </span>
+          </div>
         </div>
-      </div>
 
-      {/* Free Badge if applicable */}
-      {event.is_free && (
-        <div className="absolute top-2.5 right-2.5 z-20 pointer-events-none">
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[9px] font-extrabold shadow-md bg-emerald-500 text-white">
-            Free
+        {/* Free Badge if applicable */}
+        {event.is_free && (
+          <div className="absolute top-2.5 right-2.5 z-20 pointer-events-none">
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[9px] font-extrabold shadow-md bg-emerald-500 text-white">
+              Free
+            </span>
+          </div>
+        )}
+
+        {/* Bottom Content: Category & Full Title */}
+        <div className="absolute bottom-0 left-0 right-0 p-3 sm:p-3.5 z-20 pointer-events-none text-left space-y-1">
+          <span className="text-[10px] font-bold text-orange-400 uppercase tracking-wider block truncate">
+            {event.category}
           </span>
+
+          <h4 className="font-bold font-display text-white text-[12px] sm:text-[13px] leading-snug drop-shadow-md break-words">
+            {event.title}
+          </h4>
         </div>
-      )}
-
-      {/* Bottom Content: Category & Full Title */}
-      <div className="absolute bottom-0 left-0 right-0 p-3 sm:p-3.5 z-20 pointer-events-none text-left space-y-1">
-        <span className="text-[10px] font-bold text-orange-400 uppercase tracking-wider block truncate">
-          {event.category}
-        </span>
-
-        <h4 className="font-bold font-display text-white text-[12px] sm:text-[13px] leading-snug drop-shadow-md break-words">
-          {event.title}
-        </h4>
       </div>
     </div>
   );
@@ -224,9 +227,6 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
   onNavigate,
   loading = false,
 }) => {
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [isPaused, setIsPaused] = useState(false);
-  const [isDraggingMouse, setIsDraggingMouse] = useState(false);
   const [currentDate, setCurrentDate] = useState(() => new Date());
   const [selectedEventForModal, setSelectedEventForModal] = useState<Event | null>(null);
 
@@ -234,26 +234,43 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
   const cardRefs = useRef<(HTMLDivElement | null)[]>([]);
   const ringRefs = useRef<(HTMLDivElement | null)[]>([]);
   const badgeActiveRefs = useRef<(HTMLSpanElement | null)[]>([]);
-  const metricsRef = useRef<{ centers: number[]; stride: number; containerWidth: number }>({
+  const dotRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const metricsRef = useRef<{ centers: number[]; snapTargets: number[]; stride: number; containerWidth: number }>({
     centers: [],
+    snapTargets: [],
     stride: 240,
     containerWidth: 0,
   });
 
   const currentIndexRef = useRef<number>(0);
   const rawScrollIndexRef = useRef<number>(0);
+  const isPausedRef = useRef<boolean>(false);
   const isPointerDownRef = useRef<boolean>(false);
   const isAnimatingScrollRef = useRef<boolean>(false);
-  const scrollRafRef = useRef<number | null>(null);
   const animRafRef = useRef<number | null>(null);
   const scrollIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastPaintedScrollLeftRef = useRef<number>(-1);
+  const lastScrollObservedRef = useRef<number>(-1);
   const lastManualInteractRef = useRef<number>(0);
   const touchStartRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const touchDraggedRef = useRef<boolean>(false);
-  const mouseDragRef = useRef<{ active: boolean; startX: number; startScrollLeft: number; dragged: boolean }>({
+  const mouseDragRef = useRef<{
+    active: boolean;
+    startX: number;
+    startScrollLeft: number;
+    startVirtualIdx: number;
+    lastX: number;
+    lastTime: number;
+    velocity: number;
+    dragged: boolean;
+  }>({
     active: false,
     startX: 0,
     startScrollLeft: 0,
+    startVirtualIdx: 0,
+    lastX: 0,
+    lastTime: 0,
+    velocity: 0,
     dragged: false,
   });
 
@@ -287,7 +304,6 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
   // Cleanup timers & animations on unmount
   useEffect(() => {
     return () => {
-      if (scrollRafRef.current) cancelAnimationFrame(scrollRafRef.current);
       if (animRafRef.current) cancelAnimationFrame(animRafRef.current);
       if (scrollIdleTimerRef.current) clearTimeout(scrollIdleTimerRef.current);
     };
@@ -332,7 +348,8 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
   }, [events, currentDate]);
 
   const count = activeEvents.length;
-  const setCount = count <= 1 ? 1 : count <= 4 ? 5 : 3;
+  // Generous buffer (5 sets for 5+ items, 7 for <=4) so full swipes never hit outer recenter edges
+  const setCount = count <= 1 ? 1 : count <= 4 ? 7 : 5;
   const middleSetIndex = Math.floor(setCount / 2);
 
   const eventsKey = useMemo(
@@ -376,10 +393,21 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
     });
   }, [activeEvents]);
 
-  // Sync currentIndexRef
-  useEffect(() => {
-    currentIndexRef.current = currentIndex;
-  }, [currentIndex]);
+  // Update pagination dots directly in DOM with zero React re-renders during sliding
+  const updateActiveDot = (normalizedIndex: number) => {
+    const dotsCount = Math.min(7, count);
+    const activeDotIdx = count <= 7 ? normalizedIndex : normalizedIndex % 7;
+    for (let i = 0; i < dotsCount; i++) {
+      const dot = dotRefs.current[i];
+      if (!dot) continue;
+      const isActive = i === activeDotIdx;
+      dot.classList.toggle('w-5', isActive);
+      dot.classList.toggle('bg-orange-500', isActive);
+      dot.classList.toggle('w-1.5', !isActive);
+      dot.classList.toggle('bg-amber-300/75', !isActive);
+      dot.classList.toggle('hover:bg-orange-300', !isActive);
+    }
+  };
 
   const registerCardRef = useRef((idx: number, el: HTMLDivElement | null) => {
     cardRefs.current[idx] = el;
@@ -402,15 +430,19 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
     setSelectedEventForModal(event);
   }).current;
 
-  // Measure card center positions ONCE on layout/resize — zero layout reads during scroll frames
+  // Measure untransformed snap slot centers ONCE on layout/resize — zero layout reads during scroll
   const measureMetrics = () => {
     const container = scrollContainerRef.current;
     if (!container) return;
     const children = container.children;
+    const containerWidth = container.clientWidth;
     const centers: number[] = new Array(children.length);
+    const snapTargets: number[] = new Array(children.length);
     for (let i = 0; i < children.length; i++) {
       const child = children[i] as HTMLElement;
-      centers[i] = child.offsetLeft + child.offsetWidth / 2;
+      const center = child.offsetLeft + child.offsetWidth / 2;
+      centers[i] = center;
+      snapTargets[i] = Math.max(0, Math.round(center - containerWidth / 2));
     }
     const stride =
       centers.length >= 2
@@ -421,13 +453,14 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
 
     metricsRef.current = {
       centers,
+      snapTargets,
       stride,
-      containerWidth: container.clientWidth,
+      containerWidth,
     };
   };
 
-  // Pure GPU compositor pass: updates transform/opacity/ring smoothly at 60/120fps with zero React re-renders
-  const applyCardVisuals = (scrollLeftOverride?: number) => {
+  // Pure GPU compositor pass: synchronous with scroll frames, zero vertical bounce, zero React re-renders
+  const applyCardVisuals = (scrollLeftOverride?: number, force = false) => {
     const container = scrollContainerRef.current;
     if (!container || count === 0) return;
 
@@ -439,6 +472,11 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
     }
 
     const scrollLeft = scrollLeftOverride !== undefined ? scrollLeftOverride : container.scrollLeft;
+    if (!force && Math.abs(scrollLeft - lastPaintedScrollLeftRef.current) < 0.05) {
+      return;
+    }
+    lastPaintedScrollLeftRef.current = scrollLeft;
+
     const viewportCenter = scrollLeft + containerWidth / 2;
 
     let minDistance = Infinity;
@@ -457,11 +495,10 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
       const normalizedDist = Math.min(1, dist / stride);
       // Smooth bell-curve focus (1 at exact center, 0 once one full stride away)
       const focus = 1 - normalizedDist * normalizedDist * (3 - 2 * normalizedDist);
-      const scale = 0.935 + 0.065 * focus;
-      const translateY = 4 - 8 * focus;
-      const opacity = 0.72 + 0.28 * focus;
+      const scale = 0.94 + 0.06 * focus;
+      const opacity = 0.78 + 0.22 * focus;
 
-      cardEl.style.transform = `translate3d(0, ${translateY.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
+      cardEl.style.transform = `scale3d(${scale.toFixed(4)}, ${scale.toFixed(4)}, 1)`;
       cardEl.style.opacity = opacity.toFixed(3);
 
       const ringEl = ringRefs.current[i];
@@ -482,7 +519,7 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
       const normalizedIndex = ((centeredVirtualIndex % count) + count) % count;
       if (normalizedIndex !== currentIndexRef.current) {
         currentIndexRef.current = normalizedIndex;
-        setCurrentIndex(normalizedIndex);
+        updateActiveDot(normalizedIndex);
       }
     }
   };
@@ -490,16 +527,16 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
   const getCenteredScrollLeftForVirtualIndex = (vIndex: number): number | null => {
     const container = scrollContainerRef.current;
     if (!container) return null;
-    if (metricsRef.current.centers.length !== repeatedEvents.length || metricsRef.current.containerWidth === 0) {
+    if (metricsRef.current.snapTargets.length !== repeatedEvents.length || metricsRef.current.containerWidth === 0) {
       measureMetrics();
     }
-    const center = metricsRef.current.centers[vIndex];
-    if (center === undefined) return null;
-    return Math.max(0, center - metricsRef.current.containerWidth / 2);
+    const target = metricsRef.current.snapTargets[vIndex];
+    if (target === undefined) return null;
+    return target;
   };
 
-  // Edge-only silent loop recentering: NEVER interrupts mid-set scrolling or iOS inertial momentum.
-  // Only teleports back to the middle buffer set when the user has scrolled near the outer track ends.
+  // Edge-only silent loop recentering: NEVER runs mid-scroll or on the first swipe.
+  // Only teleports back to the middle buffer set once completely at rest near the outer track ends.
   const normalizeToMiddleSet = (force = false) => {
     const container = scrollContainerRef.current;
     if (!container || count <= 1 || isPointerDownRef.current || isAnimatingScrollRef.current || mouseDragRef.current.active) return;
@@ -512,19 +549,12 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
     const targetIdx = middleSetIndex * count + normalized;
 
     if (targetIdx !== currentIdx) {
-      const { centers } = metricsRef.current;
-      const currentCenter = centers[currentIdx];
-      const targetCenter = centers[targetIdx];
-      const targetLeft =
-        currentCenter !== undefined && targetCenter !== undefined
-          ? Math.max(0, container.scrollLeft + (targetCenter - currentCenter))
-          : getCenteredScrollLeftForVirtualIndex(targetIdx);
-
+      const targetLeft = getCenteredScrollLeftForVirtualIndex(targetIdx);
       if (targetLeft !== null) {
         container.style.scrollSnapType = 'none';
         container.scrollLeft = targetLeft;
         rawScrollIndexRef.current = targetIdx;
-        applyCardVisuals(targetLeft);
+        applyCardVisuals(targetLeft, true);
         requestAnimationFrame(() => {
           if (scrollContainerRef.current && !isAnimatingScrollRef.current && !mouseDragRef.current.active) {
             scrollContainerRef.current.style.scrollSnapType = '';
@@ -547,7 +577,7 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
     }
   };
 
-  // Silky 60/120fps rAF quartic ease-out scroll for auto-rotation, arrows, and pagination dots
+  // Silky 60/120fps rAF quartic ease-out scroll for auto-rotation, arrows, dots, and mouse-drag release
   const scrollToVirtualIndex = (vIndex: number, smooth = true) => {
     const container = scrollContainerRef.current;
     if (!container || count === 0) return;
@@ -567,11 +597,9 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
       container.scrollLeft = targetLeft;
       rawScrollIndexRef.current = clampedTarget;
       const norm = ((clampedTarget % count) + count) % count;
-      if (norm !== currentIndexRef.current) {
-        currentIndexRef.current = norm;
-        setCurrentIndex(norm);
-      }
-      applyCardVisuals(targetLeft);
+      currentIndexRef.current = norm;
+      updateActiveDot(norm);
+      applyCardVisuals(targetLeft, true);
       requestAnimationFrame(() => {
         if (scrollContainerRef.current && !isAnimatingScrollRef.current && !mouseDragRef.current.active) {
           scrollContainerRef.current.style.scrollSnapType = '';
@@ -583,12 +611,15 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
     const startLeft = container.scrollLeft;
     const distance = targetLeft - startLeft;
     if (Math.abs(distance) < 1) {
-      applyCardVisuals(targetLeft);
+      container.scrollLeft = targetLeft;
+      container.style.scrollSnapType = '';
+      rawScrollIndexRef.current = clampedTarget;
+      applyCardVisuals(targetLeft, true);
       normalizeToMiddleSet();
       return;
     }
 
-    const duration = Math.min(560, Math.max(380, 440 + Math.abs(distance) * 0.14));
+    const duration = Math.min(520, Math.max(320, 360 + Math.abs(distance) * 0.14));
     const startTime = performance.now();
     isAnimatingScrollRef.current = true;
     container.style.scrollSnapType = 'none';
@@ -601,7 +632,7 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
 
       const elapsed = now - startTime;
       const progress = Math.min(1, elapsed / duration);
-      // Apple-style quartic ease-out for effortless deceleration
+      // Smooth quartic ease-out for effortless deceleration with zero overshoot
       const eased = 1 - Math.pow(1 - progress, 4);
       const nextLeft = startLeft + distance * eased;
 
@@ -614,15 +645,20 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
         animRafRef.current = null;
         isAnimatingScrollRef.current = false;
         scrollContainerRef.current.scrollLeft = targetLeft;
-        scrollContainerRef.current.style.scrollSnapType = '';
         rawScrollIndexRef.current = clampedTarget;
         const norm = ((clampedTarget % count) + count) % count;
         if (norm !== currentIndexRef.current) {
           currentIndexRef.current = norm;
-          setCurrentIndex(norm);
+          updateActiveDot(norm);
         }
-        applyCardVisuals(targetLeft);
-        normalizeToMiddleSet();
+        applyCardVisuals(targetLeft, true);
+        // Restore snap on next frame after landing on exact integer snap target (zero post-snap jump)
+        requestAnimationFrame(() => {
+          if (scrollContainerRef.current && !isAnimatingScrollRef.current && !mouseDragRef.current.active) {
+            scrollContainerRef.current.style.scrollSnapType = '';
+            normalizeToMiddleSet();
+          }
+        });
       }
     };
 
@@ -640,7 +676,6 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
       measureMetrics();
       const initialVirtualIndex = count > 1 ? middleSetIndex * count : 0;
       scrollToVirtualIndex(initialVirtualIndex, false);
-      setCurrentIndex(0);
     });
 
     return () => cancelAnimationFrame(timer);
@@ -665,7 +700,7 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
     return () => ro.disconnect();
   }, [count, repeatedEvents.length]);
 
-  // Listen for native scrollend (modern iOS Safari & Android Chrome) for zero-jank edge recentering
+  // Listen for native scrollend (modern iOS Safari, Android Chrome, Desktop) for zero-jank edge recentering
   useEffect(() => {
     const container = scrollContainerRef.current;
     if (!container || count <= 1) return;
@@ -680,25 +715,29 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
     return () => container.removeEventListener('scrollend', onScrollEnd);
   }, [count, middleSetIndex, setCount]);
 
-  // Lightweight zero-layout-thrash scroll listener
+  // Zero-lag synchronous scroll listener (scroll events are already frame-aligned; avoids 1-frame rAF pop)
   const handleScroll = () => {
-    if (scrollIdleTimerRef.current) {
-      clearTimeout(scrollIdleTimerRef.current);
-    }
+    const container = scrollContainerRef.current;
+    if (!container) return;
 
-    if (!isAnimatingScrollRef.current && !isPointerDownRef.current && !mouseDragRef.current.active) {
-      const supportsScrollEnd = typeof window !== 'undefined' && 'onscrollend' in window;
-      scrollIdleTimerRef.current = setTimeout(() => {
-        normalizeToMiddleSet();
-      }, supportsScrollEnd ? 550 : 420);
-    }
-
-    if (scrollRafRef.current || isAnimatingScrollRef.current) return;
-
-    scrollRafRef.current = requestAnimationFrame(() => {
-      scrollRafRef.current = null;
+    if (!isAnimatingScrollRef.current) {
       applyCardVisuals();
-    });
+    }
+
+    // Fallback idle detection ONLY for older browsers without native scrollend
+    const supportsScrollEnd = typeof window !== 'undefined' && 'onscrollend' in window;
+    if (!supportsScrollEnd && !isAnimatingScrollRef.current && !isPointerDownRef.current && !mouseDragRef.current.active) {
+      if (scrollIdleTimerRef.current) clearTimeout(scrollIdleTimerRef.current);
+      lastScrollObservedRef.current = container.scrollLeft;
+      scrollIdleTimerRef.current = setTimeout(() => {
+        if (
+          scrollContainerRef.current &&
+          Math.abs(scrollContainerRef.current.scrollLeft - lastScrollObservedRef.current) < 0.5
+        ) {
+          normalizeToMiddleSet();
+        }
+      }, 220);
+    }
   };
 
   // Step forward or backward cleanly so we never hit a track edge
@@ -715,7 +754,7 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
         scrollContainerRef.current.style.scrollSnapType = 'none';
         scrollContainerRef.current.scrollLeft = resetLeft;
         rawScrollIndexRef.current = baseIdx;
-        applyCardVisuals(resetLeft);
+        applyCardVisuals(resetLeft, true);
       }
     }
 
@@ -741,7 +780,7 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
         scrollContainerRef.current.style.scrollSnapType = 'none';
         scrollContainerRef.current.scrollLeft = resetLeft;
         rawScrollIndexRef.current = baseIdx;
-        applyCardVisuals(resetLeft);
+        applyCardVisuals(resetLeft, true);
       }
     }
 
@@ -750,16 +789,24 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
 
   // Auto-rotation every 6 seconds in continuous infinite loop
   useEffect(() => {
-    if (count <= 1 || isPaused || selectedEventForModal) return;
+    if (count <= 1 || selectedEventForModal) return;
 
     const autoScrollTimer = setInterval(() => {
-      if (!scrollContainerRef.current || isPointerDownRef.current || isAnimatingScrollRef.current || mouseDragRef.current.active) return;
+      if (
+        !scrollContainerRef.current ||
+        isPausedRef.current ||
+        isPointerDownRef.current ||
+        isAnimatingScrollRef.current ||
+        mouseDragRef.current.active
+      ) {
+        return;
+      }
       if (Date.now() - lastManualInteractRef.current < 4500) return;
       stepCarousel(1);
     }, 6000);
 
     return () => clearInterval(autoScrollTimer);
-  }, [count, isPaused, selectedEventForModal, middleSetIndex]);
+  }, [count, selectedEventForModal, middleSetIndex]);
 
   if (loading) {
     return (
@@ -792,8 +839,12 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
   return (
     <div
       id="discover-card-event"
-      onMouseEnter={() => setIsPaused(true)}
-      onMouseLeave={() => setIsPaused(false)}
+      onMouseEnter={() => {
+        isPausedRef.current = true;
+      }}
+      onMouseLeave={() => {
+        isPausedRef.current = false;
+      }}
       className="flex flex-col justify-between p-6 sm:p-7 rounded-3xl bg-gradient-to-b from-white via-amber-50/30 to-orange-50/15 text-slate-900 border border-amber-200/70 hover:border-orange-400/60 shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300 group relative overflow-hidden h-full min-h-[480px]"
     >
       <div className="absolute -top-20 -right-20 w-56 h-56 bg-amber-100/30 rounded-full blur-3xl pointer-events-none" />
@@ -840,19 +891,31 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
             lastManualInteractRef.current = Date.now();
             cancelProgrammaticScroll();
             if (e.pointerType === 'mouse' && e.button === 0 && scrollContainerRef.current) {
+              const now = performance.now();
               mouseDragRef.current = {
                 active: true,
                 startX: e.clientX,
                 startScrollLeft: scrollContainerRef.current.scrollLeft,
+                startVirtualIdx: rawScrollIndexRef.current,
+                lastX: e.clientX,
+                lastTime: now,
+                velocity: 0,
                 dragged: false,
               };
               scrollContainerRef.current.style.scrollSnapType = 'none';
-              setIsDraggingMouse(true);
+              scrollContainerRef.current.classList.add('cursor-grabbing');
+              scrollContainerRef.current.classList.remove('md:cursor-grab');
             }
           }}
           onPointerMove={(e) => {
             if (!mouseDragRef.current.active || !scrollContainerRef.current) return;
+            const now = performance.now();
             const dx = e.clientX - mouseDragRef.current.startX;
+            const dt = Math.max(1, now - mouseDragRef.current.lastTime);
+            mouseDragRef.current.velocity = (e.clientX - mouseDragRef.current.lastX) / dt;
+            mouseDragRef.current.lastX = e.clientX;
+            mouseDragRef.current.lastTime = now;
+
             if (Math.abs(dx) > 5) {
               mouseDragRef.current.dragged = true;
             }
@@ -862,33 +925,47 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
           }}
           onPointerUp={() => {
             if (!mouseDragRef.current.active) return;
-            const wasDragged = mouseDragRef.current.dragged;
+            const { dragged: wasDragged, startVirtualIdx, startScrollLeft, velocity } = mouseDragRef.current;
             mouseDragRef.current.active = false;
-            setIsDraggingMouse(false);
             lastManualInteractRef.current = Date.now();
             if (scrollContainerRef.current) {
-              scrollContainerRef.current.style.scrollSnapType = '';
+              scrollContainerRef.current.classList.remove('cursor-grabbing');
+              scrollContainerRef.current.classList.add('md:cursor-grab');
             }
-            if (wasDragged) {
-              scrollToVirtualIndex(rawScrollIndexRef.current, true);
+            if (wasDragged && scrollContainerRef.current) {
+              // Do NOT re-enable scrollSnapType before smooth ease-out completes (prevents snap jolt)
+              let targetIdx = rawScrollIndexRef.current;
+              const dragOffset = scrollContainerRef.current.scrollLeft - startScrollLeft;
+              if (targetIdx === startVirtualIdx) {
+                if (velocity < -0.3 || dragOffset > metricsRef.current.stride * 0.25) {
+                  targetIdx = startVirtualIdx + 1;
+                } else if (velocity > 0.3 || dragOffset < -metricsRef.current.stride * 0.25) {
+                  targetIdx = startVirtualIdx - 1;
+                }
+              }
+              scrollToVirtualIndex(targetIdx, true);
               setTimeout(() => {
                 mouseDragRef.current.dragged = false;
               }, 80);
+            } else if (scrollContainerRef.current) {
+              scrollContainerRef.current.style.scrollSnapType = '';
             }
           }}
           onPointerLeave={() => {
             if (!mouseDragRef.current.active) return;
             const wasDragged = mouseDragRef.current.dragged;
             mouseDragRef.current.active = false;
-            setIsDraggingMouse(false);
             if (scrollContainerRef.current) {
-              scrollContainerRef.current.style.scrollSnapType = '';
+              scrollContainerRef.current.classList.remove('cursor-grabbing');
+              scrollContainerRef.current.classList.add('md:cursor-grab');
             }
             if (wasDragged) {
               scrollToVirtualIndex(rawScrollIndexRef.current, true);
               setTimeout(() => {
                 mouseDragRef.current.dragged = false;
               }, 80);
+            } else if (scrollContainerRef.current) {
+              scrollContainerRef.current.style.scrollSnapType = '';
             }
           }}
           onWheel={() => {
@@ -897,13 +974,13 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
           }}
           onTouchStart={(e) => {
             isPointerDownRef.current = true;
+            isPausedRef.current = true;
             touchDraggedRef.current = false;
             lastManualInteractRef.current = Date.now();
             touchStartRef.current = {
               x: e.touches[0].clientX,
               y: e.touches[0].clientY,
             };
-            setIsPaused(true);
             cancelProgrammaticScroll();
             if (scrollIdleTimerRef.current) clearTimeout(scrollIdleTimerRef.current);
           }}
@@ -916,22 +993,27 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
           }}
           onTouchEnd={() => {
             isPointerDownRef.current = false;
+            isPausedRef.current = false;
             lastManualInteractRef.current = Date.now();
-            setIsPaused(false);
-            if (scrollIdleTimerRef.current) clearTimeout(scrollIdleTimerRef.current);
             const supportsScrollEnd = typeof window !== 'undefined' && 'onscrollend' in window;
-            scrollIdleTimerRef.current = setTimeout(() => {
-              normalizeToMiddleSet();
-            }, supportsScrollEnd ? 550 : 420);
+            if (!supportsScrollEnd && scrollContainerRef.current) {
+              if (scrollIdleTimerRef.current) clearTimeout(scrollIdleTimerRef.current);
+              lastScrollObservedRef.current = scrollContainerRef.current.scrollLeft;
+              scrollIdleTimerRef.current = setTimeout(() => {
+                if (
+                  scrollContainerRef.current &&
+                  Math.abs(scrollContainerRef.current.scrollLeft - lastScrollObservedRef.current) < 0.5
+                ) {
+                  normalizeToMiddleSet();
+                }
+              }, 260);
+            }
           }}
           onTouchCancel={() => {
             isPointerDownRef.current = false;
-            setIsPaused(false);
+            isPausedRef.current = false;
           }}
-          className={cn(
-            "w-full flex items-center gap-3.5 sm:gap-5 overflow-x-auto snap-x snap-mandatory overscroll-x-contain py-3 px-[calc(50%-102.5px)] sm:px-[calc(50%-120px)] [&::-webkit-scrollbar]:hidden",
-            isDraggingMouse ? "cursor-grabbing" : "md:cursor-grab"
-          )}
+          className="w-full flex items-center gap-3.5 sm:gap-5 overflow-x-auto snap-x snap-mandatory overscroll-x-contain py-3 px-[calc(50%-103px)] sm:px-[calc(50%-120px)] md:cursor-grab [&::-webkit-scrollbar]:hidden"
           style={{
             WebkitOverflowScrolling: 'touch',
             scrollbarWidth: 'none',
@@ -984,14 +1066,17 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
         )}
       </div>
 
-      {/* Subtle interactive pagination dots */}
+      {/* Subtle interactive pagination dots — updated directly via refs for zero re-render jitter */}
       {count > 1 && (
         <div className="relative z-10 flex items-center justify-center gap-1.5 pt-2">
           {activeEvents.slice(0, 7).map((ev, idx) => {
-            const isDotActive = count <= 7 ? idx === currentIndex : idx === currentIndex % 7;
+            const isInitialActive = idx === (count <= 7 ? currentIndexRef.current : currentIndexRef.current % 7);
             return (
               <button
                 key={ev.id || idx}
+                ref={(el) => {
+                  dotRefs.current[idx] = el;
+                }}
                 type="button"
                 aria-label={`Event ${idx + 1}`}
                 onClick={(e) => {
@@ -1001,7 +1086,7 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
                 }}
                 className={cn(
                   "h-1.5 rounded-full transition-all duration-300 cursor-pointer",
-                  isDotActive ? "w-5 bg-orange-500" : "w-1.5 bg-amber-300/75 hover:bg-orange-300"
+                  isInitialActive ? "w-5 bg-orange-500" : "w-1.5 bg-amber-300/75 hover:bg-orange-300"
                 )}
               />
             );

@@ -46,6 +46,75 @@ function getWeatherDetails(code: number) {
   return { icon: Cloud, label: 'Cloudy', color: 'text-slate-400' };
 }
 
+// Extract the city/municipality name from BigDataCloud reverse-geocode data (avoiding neighborhoods/districts)
+function extractCityName(geoData: any): string {
+  const cleanName = (raw?: string): string => {
+    if (!raw || typeof raw !== 'string') return '';
+    let name = raw
+      .trim()
+      .replace(/^(?:City|Municipality|Town|Province)\s+of\s+/i, '')
+      .replace(/^(?:Municipio|Municipi|Ayuntamiento|Ajuntament|Provincia|Província)\s+de\s+/i, '')
+      .replace(/\s+Province$/i, '')
+      .trim();
+    // Handle bilingual slash formats like "Alicante / Alacant" or "Elche / Elx"
+    if (name.includes('/')) {
+      name = name.split('/')[0].trim();
+    }
+    if (/^val[eè]ncia$/i.test(name)) return 'Valencia';
+    if (/^alacant$/i.test(name)) return 'Alicante';
+    if (/^castell[oó]\s+de\s+la\s+plana$/i.test(name)) return 'Castellón';
+    return name;
+  };
+
+  const VALENCIA_DISTRICTS = new Set([
+    'ciutat vella', 'l\'eixample', 'eixample', 'extramurs', 'campanar',
+    'la saidia', 'la saïdia', 'saidia', 'el pla del real', 'pla del real',
+    'l\'olivereta', 'olivereta', 'patraix', 'jesus', 'jesús',
+    'quatre carreres', 'poblats maritims', 'poblats marítims',
+    'camins al grau', 'algiros', 'algirós', 'benimaclet', 'rascanya',
+    'benicalap', 'pobles del nord', 'pobles de l\'oest', 'pobles del sud',
+    'ruzafa', 'russafa', 'el carmen', 'el carme', 'el cabanyal', 'cabanyal',
+    'malvarrosa', 'la malva-rosa', 'el grao', 'el grau', 'penya-roja',
+    'mestalla', 'arrancapins', 'la petxina', 'monte-olivete', 'montolivet',
+    'el botanic', 'el botànic', 'gran via', 'pla del remei', 'el pla del remei'
+  ]);
+
+  const isKnownDistrict = (name: string) => {
+    const normalized = name.toLowerCase().trim();
+    return (
+      VALENCIA_DISTRICTS.has(normalized) ||
+      /^(?:distrito|districte|barrio|barri|district)\b/i.test(normalized)
+    );
+  };
+
+  const adminList: Array<{ name?: string; adminLevel?: number }> = Array.isArray(
+    geoData?.localityInfo?.administrative
+  )
+    ? geoData.localityInfo.administrative
+    : [];
+
+  // In Spain, adminLevel 8 is the municipality (city/town), while 9/10 are districts/barrios
+  const municipalityEntry = adminList.find((item) => item?.adminLevel === 8 && item?.name);
+  const municipalityName = cleanName(municipalityEntry?.name);
+  const cityName = cleanName(geoData?.city);
+
+  if (cityName && !isKnownDistrict(cityName)) {
+    return cityName;
+  }
+  if (municipalityName && !isKnownDistrict(municipalityName)) {
+    return municipalityName;
+  }
+
+  // Fallback to province (adminLevel 6) rather than neighborhood (locality) or autonomous community
+  const provinceEntry = adminList.find((item) => item?.adminLevel === 6 && item?.name);
+  const provinceName = cleanName(provinceEntry?.name);
+  if (provinceName) {
+    return provinceName;
+  }
+
+  return 'Valencia';
+}
+
 export function HeaderWeatherWidget() {
   const [isOpen, setIsOpen] = useState(false);
   const [locationName, setLocationName] = useState('Valencia');
@@ -124,10 +193,7 @@ export function HeaderWeatherWidget() {
         );
         if (geoRes.ok) {
           const geoData = await geoRes.json();
-          const placeName = geoData.locality || geoData.city || geoData.principalSubdivision;
-          if (placeName && placeName.trim()) {
-            detectedCity = placeName.trim();
-          }
+          detectedCity = extractCityName(geoData);
         }
       } catch {
         detectedCity = 'Valencia';
