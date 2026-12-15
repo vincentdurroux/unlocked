@@ -1,6 +1,4 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import { oneSignalService } from './oneSignalService';
-import { cleanNotificationText, smartTruncate } from '../lib/notificationTemplates';
 
 export interface SupabaseProfessional {
   id: string;
@@ -672,16 +670,6 @@ export const proService = {
       console.log('[proService] Submitting recommendation payload:', JSON.stringify(payload, null, 2));
       const { data, error } = await supabase.from('recommendations').insert([payload]);
       if (error) throw error;
-
-      // Broadcast Push Notification for Control Center
-      try {
-        const categoryLabel = cleanNotificationText(recommendation.pro_category || 'Local Specialist') || 'Local Specialist';
-        const title = 'MyCityUnlocked';
-        const notesClean = recommendation.notes
-          ? smartTruncate(`New Pro Request: ${categoryLabel} — ${cleanNotificationText(recommendation.notes)}`, 115)
-          : smartTruncate(`New Pro Request: Looking for a ${categoryLabel.toLowerCase()} in Valencia.`, 115);
-        oneSignalService.sendServerNotification(title, notesClean, '/').catch(() => {});
-      } catch (_) {}
 
       return data;
     } catch (err: any) {

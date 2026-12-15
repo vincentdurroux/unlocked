@@ -3453,29 +3453,6 @@ export default function App() {
         list = dedupedAnns;
       }
 
-      // Pro recommendation notifications are for administrators only
-      if (isAdmin) {
-        const { data: recData, error: recError } = await supabase
-          .from('pro_recommendations')
-          .select('*')
-          .order('created_at', { ascending: false });
-
-        if (!recError && recData && recData.length > 0) {
-          const mappedRecs = recData.map(r => ({
-            id: `rec-${r.id}`,
-            title: `Recommendation Request: ${r.pro_category || 'Professional'}`,
-            content: r.notes || `New recommendation submitted for ${r.company_name || r.pro_name || r.pro_category}.`,
-            created_at: r.created_at || new Date().toISOString(),
-            type: 'recommendation_request',
-            is_read: r.status === 'processed' || r.status === 'refused' || false,
-            user_email: r.user_email,
-            pro_category: r.pro_category,
-            pro_name: r.pro_name || r.company_name
-          }));
-          list = [...list, ...mappedRecs];
-        }
-      }
-
       // 3. Fetch recent incoming chat conversations/messages for the logged-in member
       if (currentUser?.id) {
         try {
@@ -3689,10 +3666,6 @@ export default function App() {
       .channel(`public:announcements:${currentUser.id}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'announcements' }, (payload) => {
         console.log('Realtime: announcements change', payload);
-        fetchAnnouncementsFromDbRef.current();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'pro_recommendations' }, (payload) => {
-        console.log('Realtime: pro_recommendations change', payload);
         fetchAnnouncementsFromDbRef.current();
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, (payload) => {

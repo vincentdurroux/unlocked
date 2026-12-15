@@ -39,7 +39,6 @@ import {
 } from 'lucide-react';
 import { APIProvider, Map, AdvancedMarker, Pin, useMapsLibrary } from '@vis.gl/react-google-maps';
 import { eventService, isSameDay } from '../services/eventService';
-import { oneSignalService } from '../services/oneSignalService';
 import { storageService } from '../lib/storage';
 import { compressImage } from '../services/imageService';
 import { cn } from '../lib/utils';

@@ -2,16 +2,10 @@ import express from "express";
 import http from "http";
 import path from "path";
 import fs from "fs";
-import { createServer as createViteServer } from "vite";
+import type { ViteDevServer } from "vite";
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
-import { Resend } from "resend";
+import type { Resend } from "resend";
 import dotenv from "dotenv";
-import passkeyHandler from "./api/passkey";
-import {
-  runEventsDiscoveryAgent,
-  verifySingleEventLive,
-  generateWeekendPushDraft,
-} from "./server/eventsAgent";
 
 dotenv.config();
 
@@ -129,7 +123,13 @@ function extractJsonFromModelResponse(rawText: string): any {
 async function startServer() {
   const app = express();
   const portArgIdx = process.argv.indexOf("--port");
-  const cliPort = portArgIdx !== -1 ? Number(process.argv[portArgIdx + 1]) : NaN;
+  const portEqualsArg = process.argv.find((arg) => arg.startsWith("--port="));
+  const cliPort =
+    portArgIdx !== -1
+      ? Number(process.argv[portArgIdx + 1])
+      : portEqualsArg
+        ? Number(portEqualsArg.slice("--port=".length))
+        : NaN;
   const PORT = Number.isFinite(cliPort) && cliPort > 0
     ? cliPort
     : (process.env.NODE_ENV === "production" ? (Number(process.env.PORT) || 3000) : 3000);
@@ -311,13 +311,14 @@ async function startServer() {
 
   // Lazily initialize Resend to prevent the server from crashing on boot if the API key is missing
   let resendInstance: Resend | null = null;
-  const getResendInstance = (): Resend => {
+  const getResendInstance = async (): Promise<Resend> => {
     if (!resendInstance) {
       const apiKey = process.env.RESEND_API_KEY;
       if (!apiKey) {
         throw new Error("La clé d'API Resend est manquante. Veuillez configurer la variable d'environnement RESEND_API_KEY.");
       }
-      resendInstance = new Resend(apiKey);
+      const { Resend: ResendCtor } = await import("resend");
+      resendInstance = new ResendCtor(apiKey);
     }
     return resendInstance;
   };
@@ -345,7 +346,7 @@ async function startServer() {
     }
 
     try {
-      const resend = getResendInstance();
+      const resend = await getResendInstance();
       const sender = from || process.env.RESEND_FROM_EMAIL || "onboarding@resend.dev";
       
       const response = await resend.emails.send({
@@ -958,6 +959,7 @@ ${JSON.stringify(eventListBrief, null, 2)}`,
 
     try {
       const ai = getAiClient();
+      const { runEventsDiscoveryAgent } = await import("./server/eventsAgent");
       const result = await runEventsDiscoveryAgent(ai, {
         mode: resolvedMode,
         query: typeof query === "string" ? query.trim() : undefined,
@@ -1000,6 +1002,7 @@ ${JSON.stringify(eventListBrief, null, 2)}`,
 
     try {
       const ai = getAiClient();
+      const { verifySingleEventLive } = await import("./server/eventsAgent");
       const verdict = await verifySingleEventLive(ai, {
         title: title.trim().slice(0, 240),
         start_date: typeof start_date === "string" ? start_date : null,
@@ -1051,6 +1054,7 @@ ${JSON.stringify(eventListBrief, null, 2)}`,
 
     try {
       const ai = getAiClient();
+      const { generateWeekendPushDraft } = await import("./server/eventsAgent");
       const draft = await generateWeekendPushDraft(ai, sanitizedEvents);
       return res.json(draft);
     } catch (error: any) {
@@ -1122,11 +1126,21 @@ ${JSON.stringify(eventListBrief, null, 2)}`,
   }
 
   // Server-verified WebAuthn Passkey authentication endpoint
-  app.post("/api/passkey", (req, res) => {
-    passkeyHandler(req, res);
+  app.post("/api/passkey", async (req, res, next) => {
+    try {
+      const { default: passkeyHandler } = await import("./api/passkey");
+      return await passkeyHandler(req, res);
+    } catch (err) {
+      next(err);
+    }
   });
-  app.options("/api/passkey", (req, res) => {
-    passkeyHandler(req, res);
+  app.options("/api/passkey", async (req, res, next) => {
+    try {
+      const { default: passkeyHandler } = await import("./api/passkey");
+      return await passkeyHandler(req, res);
+    } catch (err) {
+      next(err);
+    }
   });
 
   // Secure OneSignal configuration endpoint (Server-side secrets protection)
@@ -2071,28 +2085,40 @@ ${JSON.stringify(eventListBrief, null, 2)}`,
   });
 
   const httpServer = http.createServer(app);
-  let viteServer: Awaited<ReturnType<typeof createViteServer>> | null = null;
+  let viteServer: ViteDevServer | null = null;
+  let viteReadyPromise: Promise<ViteDevServer> | null = null;
 
-  // Vite middleware for development (initialized asynchronously so port 3000 binds immediately)
+  const ensureViteServer = (): Promise<ViteDevServer> => {
+    if (viteServer) return Promise.resolve(viteServer);
+    if (!viteReadyPromise) {
+      viteReadyPromise = import("vite")
+        .then(({ createServer }) =>
+          createServer({
+            server: {
+              middlewareMode: true,
+              hmr: false,
+            },
+            appType: "spa",
+          })
+        )
+        .then((server) => {
+          viteServer = server;
+          return server;
+        })
+        .catch((err) => {
+          console.error("[server] Failed to initialize Vite dev middleware:", err);
+          viteReadyPromise = null;
+          throw err;
+        });
+    }
+    return viteReadyPromise;
+  };
+
+  // Vite middleware for development (initialized asynchronously after port 3000 binds)
   if (process.env.NODE_ENV !== "production") {
-    const viteReadyPromise = createViteServer({
-      server: {
-        middlewareMode: true,
-        hmr: process.env.DISABLE_HMR === "true" ? false : { server: httpServer },
-      },
-      appType: "spa",
-    }).then((server) => {
-      viteServer = server;
-      return server;
-    });
-
-    viteReadyPromise.catch((err) => {
-      console.error("[server] Failed to initialize Vite dev middleware:", err);
-    });
-
     app.use(async (req, res, next) => {
       try {
-        const vite = viteServer || (await viteReadyPromise);
+        const vite = await ensureViteServer();
         vite.middlewares(req, res, next);
       } catch (err) {
         next(err);
@@ -2106,8 +2132,16 @@ ${JSON.stringify(eventListBrief, null, 2)}`,
     });
   }
 
+  httpServer.on("error", (err) => {
+    console.error(`[server] HTTP server error on port ${PORT}:`, err);
+    process.exit(1);
+  });
+
   httpServer.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
+    if (process.env.NODE_ENV !== "production") {
+      void ensureViteServer().catch(() => {});
+    }
   });
 
   const shutdown = async () => {

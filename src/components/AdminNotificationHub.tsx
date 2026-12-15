@@ -307,7 +307,7 @@ export const AdminNotificationHub: React.FC<AdminNotificationHubProps> = ({
   const [annIcon, setAnnIcon] = useState('megaphone');
   const [annIsActive, setAnnIsActive] = useState(true);
   const [annCtaType, setAnnCtaType] = useState('');
-  const [annSendPush, setAnnSendPush] = useState(true);
+  const [annSendPush, setAnnSendPush] = useState(false);
   const [annPushTarget, setAnnPushTarget] = useState<'all' | 'specific'>('all');
   const [annPushUserId, setAnnPushUserId] = useState('');
 
@@ -1887,7 +1887,7 @@ export const AdminNotificationHub: React.FC<AdminNotificationHubProps> = ({
                                 setAnnTitle(ann.title || '');
                                 setAnnContent(ann.content || '');
                                 setAnnIcon(ann.icon || 'megaphone');
-                                setAnnSendPush(true);
+                                setAnnSendPush(false);
                                 setShowAnnForm(true);
                               }}
                               className="px-3 py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-xl border border-slate-200 cursor-pointer"
