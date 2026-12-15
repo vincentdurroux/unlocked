@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import Papa from 'papaparse';
 import { parseProfessionalCSV, rowToPro, detectColumnMappings, parseEventCSV, detectEventColumnMappings, rowToEvent } from './utils/csvParser';
 import { Logo } from './components/Logo';
-import { InAppNotificationCenter, InAppToastBanner, type InAppNotification, isRecommendProNotification, isGuideNotification, extractGuideIdFromNotification, isProNotification, extractProIdFromNotification, isEventNotification, extractEventIdFromNotification, isWeekendNotification } from './components/InAppNotificationCenter';
+import { InAppNotificationCenter, InAppToastBanner, InAppNotificationDetailModal, type InAppNotification, isRecommendProNotification, isGuideNotification, extractGuideIdFromNotification, isProNotification, extractProIdFromNotification, isEventNotification, extractEventIdFromNotification, isWeekendNotification } from './components/InAppNotificationCenter';
 import { getCategoryWithEmoji, parseDescriptionSections, renderFormattedContent, cleanDuplicateEmojis } from './components/AdminAiEventSearch';
 import { ReferralSurveyModal, REFERRAL_OPTIONS } from './components/ReferralSurveyModal';
 import { MobileAppDownloadBanner } from './components/MobileAppDownloadBanner';
@@ -3282,6 +3282,7 @@ export default function App() {
     }
   });
   const [toastNotification, setToastNotification] = useState<InAppNotification | null>(null);
+  const [selectedNotificationModal, setSelectedNotificationModal] = useState<InAppNotification | null>(null);
 
   // Synchronize read and dismissed notifications across devices whenever currentUser or userProfile changes
   useEffect(() => {
@@ -5805,6 +5806,12 @@ export default function App() {
                 const item = toastNotification;
                 handleMarkAnnouncementAsRead(String(item.id));
                 setToastNotification(null);
+                setSelectedNotificationModal(item);
+              }}
+              onClickAction={() => {
+                const item = toastNotification;
+                handleMarkAnnouncementAsRead(String(item.id));
+                setToastNotification(null);
                 
                 if (item.type === 'biometric_setup' || item.cta_type === 'biometric_setup' || String(item.id) === 'onboarding-biometric-setup') {
                   void openBiometricSetupPrompt();
@@ -5832,12 +5839,34 @@ export default function App() {
                 } else if (item.cta_link && (item.cta_link.includes('weekend-events') || item.cta_link.includes('focus=weekend'))) {
                   handleNavigate('home', { focusSection: 'weekend-events' });
                 } else {
-                  if (!currentUser) {
-                    handleNavigate('login');
-                  } else {
-                    setShowNotificationsModal(true);
-                  }
+                  setSelectedNotificationModal(item);
                 }
+              }}
+            />
+          )}
+        </AnimatePresence>
+
+        {/* Compact In-App Notification Full-Reading Modal */}
+        <AnimatePresence>
+          {selectedNotificationModal && (
+            <InAppNotificationDetailModal
+              key={String(selectedNotificationModal.id)}
+              notification={selectedNotificationModal}
+              onClose={() => setSelectedNotificationModal(null)}
+              onDismiss={(id) => {
+                handleDismissNotification(id);
+                setSelectedNotificationModal(null);
+              }}
+              onNavigate={handleNavigate}
+              onAddPro={() => {
+                if (!currentUser) {
+                  handleNavigate('login');
+                } else {
+                  setShowAddPro(true);
+                }
+              }}
+              onOpenBiometricSetup={() => {
+                void openBiometricSetupPrompt();
               }}
             />
           )}
@@ -6025,6 +6054,9 @@ export default function App() {
                     }}
                     onOpenBiometricSetup={() => {
                       void openBiometricSetupPrompt();
+                    }}
+                    onSelectNotification={(item) => {
+                      setSelectedNotificationModal(item);
                     }}
                   />
                 )}

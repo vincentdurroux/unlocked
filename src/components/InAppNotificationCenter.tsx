@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Bell, 
@@ -490,6 +490,7 @@ interface InAppNotificationCenterProps {
   onNavigate?: (view: any, params?: any) => void;
   onAddPro?: () => void;
   onOpenBiometricSetup?: () => void;
+  onSelectNotification?: (item: InAppNotification) => void;
 }
 
 export function InAppNotificationCenter({
@@ -506,7 +507,8 @@ export function InAppNotificationCenter({
   onClearAll,
   onNavigate,
   onAddPro,
-  onOpenBiometricSetup
+  onOpenBiometricSetup,
+  onSelectNotification
 }: InAppNotificationCenterProps) {
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const [showOlder, setShowOlder] = useState(false);
@@ -746,6 +748,11 @@ export function InAppNotificationCenter({
                       onClick={() => {
                         onMarkAsRead(String(item.id));
                         onClose();
+
+                        if (onSelectNotification) {
+                          onSelectNotification(item);
+                          return;
+                        }
                         
                         if (item.type === 'biometric_setup' || item.cta_type === 'biometric_setup' || String(item.id) === 'onboarding-biometric-setup') {
                           onOpenBiometricSetup?.();
@@ -773,8 +780,6 @@ export function InAppNotificationCenter({
                         } else if (item.cta_link && onNavigate) {
                           if (item.cta_link.includes('weekend-events') || item.cta_link.includes('focus=weekend')) {
                             onNavigate('home', { focusSection: 'weekend-events' });
-                          } else if (item.cta_link.startsWith('http://') || item.cta_link.startsWith('https://')) {
-                            window.open(item.cta_link, '_blank', 'noopener,noreferrer');
                           } else if (item.cta_link.includes('guide')) {
                             const targetGuideId = extractGuideIdFromNotification(item);
                             onNavigate('guides', targetGuideId ? { guideId: targetGuideId } : undefined);
@@ -1001,12 +1006,14 @@ export interface InAppToastProps {
   notification: InAppNotification | null;
   onDismiss: () => void;
   onClickToast?: () => void;
+  onClickAction?: () => void;
 }
 
 export function InAppToastBanner({
   notification,
   onDismiss,
-  onClickToast
+  onClickToast,
+  onClickAction
 }: InAppToastProps) {
   if (!notification) return null;
 
@@ -1046,6 +1053,7 @@ export function InAppToastBanner({
   const isEvent = !isWeekend && !isPro && (notification.type === 'event' || notification.cta_type === 'event' || isEventNotification(notification));
   const isGuide = !isWeekend && !isPro && (notification.type === 'guide' || notification.type === 'article' || notification.cta_type === 'guide' || notification.cta_type === 'article' || isGuideNotification(notification));
   const isChat = notification.type === 'chat' || notification.type === 'message';
+  const handleActionClick = onClickAction || onClickToast;
 
   return (
     <motion.div
@@ -1105,7 +1113,7 @@ export function InAppToastBanner({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    onClickToast?.();
+                    handleActionClick?.();
                   }}
                   className="px-2.5 py-1 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold shadow-xs transition-all cursor-pointer flex items-center gap-1"
                 >
@@ -1119,7 +1127,7 @@ export function InAppToastBanner({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    onClickToast?.();
+                    handleActionClick?.();
                   }}
                   className="px-2.5 py-1 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold shadow-xs transition-all cursor-pointer flex items-center gap-1"
                 >
@@ -1133,7 +1141,7 @@ export function InAppToastBanner({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    onClickToast?.();
+                    handleActionClick?.();
                   }}
                   className="px-2.5 py-1 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-[11px] font-bold shadow-xs transition-all cursor-pointer flex items-center gap-1"
                 >
@@ -1147,7 +1155,7 @@ export function InAppToastBanner({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    onClickToast?.();
+                    handleActionClick?.();
                   }}
                   className="px-2.5 py-1 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-[11px] font-bold shadow-xs transition-all cursor-pointer flex items-center gap-1"
                 >
@@ -1161,7 +1169,7 @@ export function InAppToastBanner({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    onClickToast?.();
+                    handleActionClick?.();
                   }}
                   className="px-2.5 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shadow-xs transition-all cursor-pointer flex items-center gap-1"
                 >
@@ -1175,7 +1183,7 @@ export function InAppToastBanner({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    onClickToast?.();
+                    handleActionClick?.();
                   }}
                   className="px-2.5 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold shadow-xs transition-all cursor-pointer flex items-center gap-1"
                 >
@@ -1203,6 +1211,389 @@ export function InAppToastBanner({
           <span className="w-2 h-2 rounded-full bg-blue-600 ring-4 ring-blue-100 mt-auto" />
         </div>
       </div>
+    </motion.div>
+  );
+}
+
+function getSafeExternalNotificationUrl(raw?: string | null): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function renderNotificationBodyWithLinks(text: string): React.ReactNode {
+  if (!text) return null;
+  const urlRegex = /(https?:\/\/[^\s<>"']+)/g;
+  const parts = text.split(urlRegex);
+  return parts.map((part, idx) => {
+    if (part.startsWith('http://') || part.startsWith('https://')) {
+      const cleanedUrl = part.replace(/[.,;!?)]+$/, '');
+      const trailing = part.slice(cleanedUrl.length);
+      const safeHref = getSafeExternalNotificationUrl(cleanedUrl);
+      if (safeHref) {
+        return (
+          <React.Fragment key={idx}>
+            <a
+              href={safeHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-blue-600 hover:text-blue-700 underline break-all font-medium"
+            >
+              {cleanedUrl}
+            </a>
+            {trailing}
+          </React.Fragment>
+        );
+      }
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
+
+function formatNotificationFullDate(dateString?: string): string {
+  if (!dateString) return '';
+  try {
+    const date = new Date(dateString);
+    if (isNaN(date.getTime())) return '';
+    return date.toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  } catch {
+    return '';
+  }
+}
+
+export interface InAppNotificationDetailModalProps {
+  notification: InAppNotification | null;
+  onClose: () => void;
+  onDismiss?: (id: string) => void;
+  onNavigate?: (view: any, params?: any) => void;
+  onAddPro?: () => void;
+  onOpenBiometricSetup?: () => void;
+}
+
+export function InAppNotificationDetailModal({
+  notification,
+  onClose,
+  onDismiss,
+  onNavigate,
+  onAddPro,
+  onOpenBiometricSetup
+}: InAppNotificationDetailModalProps) {
+  useEffect(() => {
+    if (!notification) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [notification, onClose]);
+
+  if (!notification) return null;
+
+  const itemData = resolveInAppNotificationIconData(notification);
+  const IconComp = itemData.icon;
+
+  let title = notification.title && notification.title.toLowerCase() !== 'notification' && notification.title.toLowerCase() !== 'announcement'
+    ? notification.title
+    : (notification.type === 'recommendation_request'
+        ? `Looking for a ${notification.pro_category || 'professional'}`
+        : 'Announcement');
+
+  if (title.toLowerCase().startsWith('message from ')) {
+    const rawSender = title.slice(13).trim();
+    title = `Message from ${formatName(rawSender)}`;
+  } else if (title.toLowerCase().startsWith('recommendation request:')) {
+    const rawCat = title.slice(23).trim();
+    title = `Pro search: ${rawCat || 'Professional'}`;
+  }
+
+  const description = notification.content || notification.notes || notification.message || '';
+  const relativeTime = formatNotificationTime(notification.created_at || notification.updated_at);
+  const fullDate = formatNotificationFullDate(notification.created_at || notification.updated_at);
+
+  const normalizedTitle = stripLeadingEmojisAndSymbols(title).toLowerCase();
+  const isGenericTitle = Boolean(description) && [
+    'mycityunlocked',
+    'mycityunlocked events',
+    'mycityunlocked guides',
+    'mycityunlocked pros',
+    'mycityunlocked weekend',
+    'announcement',
+    'notification',
+    'new notification'
+  ].includes(normalizedTitle);
+
+  const isBiometric =
+    notification.type === 'biometric_setup' ||
+    notification.cta_type === 'biometric_setup' ||
+    String(notification.id) === 'onboarding-biometric-setup';
+  const isWeekend = !isBiometric && isWeekendNotification(notification);
+  const isPro = !isBiometric && !isWeekend && isProNotification(notification);
+  const isRecommendPro = !isBiometric && !isWeekend && !isPro && (notification.cta_type === 'recommend_pro' || isRecommendProNotification(notification));
+  const isEvent = !isBiometric && !isWeekend && !isPro && (notification.type === 'event' || notification.cta_type === 'event' || isEventNotification(notification));
+  const isGuide = !isBiometric && !isWeekend && !isPro && (notification.type === 'guide' || notification.type === 'article' || notification.cta_type === 'guide' || notification.cta_type === 'article' || isGuideNotification(notification));
+  const isChat = !isBiometric && (notification.type === 'chat' || notification.type === 'message');
+  const isMarketplace = !isBiometric && (notification.type === 'marketplace' || notification.type === 'ad');
+  const safeExternalLink = !isBiometric && !isWeekend && !isPro && !isRecommendPro && !isEvent && !isGuide && !isChat && !isMarketplace
+    ? getSafeExternalNotificationUrl(notification.cta_link)
+    : null;
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.16 }}
+      className="fixed inset-0 z-[80] bg-slate-900/45 backdrop-blur-[2px] flex items-center justify-center p-4"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+    >
+      <motion.div
+        initial={{ opacity: 0, scale: 0.96, y: 8 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.96, y: 8 }}
+        transition={{ duration: 0.18, ease: 'easeOut' }}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-100 overflow-hidden flex flex-col max-h-[85vh] [font-variant-numeric:lining-nums_proportional-nums]"
+      >
+        {/* Modal Header */}
+        <div className="px-5 pt-5 pb-3.5 border-b border-slate-100 flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className={cn(
+              "w-11 h-11 rounded-2xl border flex items-center justify-center shrink-0 shadow-xs",
+              itemData.bgColor,
+              itemData.textColor,
+              itemData.borderColor
+            )}>
+              <IconComp className="w-5 h-5 stroke-[2.1]" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className={cn(
+                  "text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-lg border",
+                  itemData.bgColor,
+                  itemData.textColor,
+                  itemData.borderColor
+                )}>
+                  {itemData.category}
+                </span>
+                {relativeTime && (
+                  <span className="text-[11px] font-medium text-slate-400">
+                    {relativeTime}
+                  </span>
+                )}
+              </div>
+              {fullDate && (
+                <p className="text-[11px] text-slate-400 mt-0.5 truncate">
+                  {fullDate}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
+            aria-label="Close"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Full Untruncated Notification Content */}
+        <div className="px-5 py-4 overflow-y-auto space-y-2.5">
+          {!isGenericTitle && (
+            <h3 className="text-base font-bold text-slate-900 leading-snug break-words">
+              {title}
+            </h3>
+          )}
+          {description ? (
+            <div className="text-sm text-slate-700 leading-relaxed whitespace-pre-line break-words">
+              {renderNotificationBodyWithLinks(description)}
+            </div>
+          ) : (
+            <p className="text-sm text-slate-500 italic">
+              No additional details.
+            </p>
+          )}
+        </div>
+
+        {/* Footer Actions */}
+        <div className="px-5 py-3.5 bg-slate-50/80 border-t border-slate-100 flex items-center justify-between gap-2">
+          <div>
+            {onDismiss && (
+              <button
+                type="button"
+                onClick={() => {
+                  onDismiss(String(notification.id));
+                  onClose();
+                }}
+                className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-100 transition-colors cursor-pointer"
+                title="Delete notification"
+                aria-label="Delete notification"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap justify-end">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200/90 transition-colors cursor-pointer"
+            >
+              Close
+            </button>
+
+            {isBiometric && onOpenBiometricSetup && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenBiometricSetup();
+                }}
+                className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold shadow-xs transition-all cursor-pointer flex items-center gap-1.5"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Enable</span>
+              </button>
+            )}
+
+            {isWeekend && onNavigate && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onNavigate('home', { focusSection: 'weekend-events' });
+                }}
+                className="px-3.5 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-xs transition-all cursor-pointer flex items-center gap-1.5"
+              >
+                <Calendar className="w-3.5 h-3.5" />
+                <span>This Weekend&apos;s Events</span>
+              </button>
+            )}
+
+            {isEvent && onNavigate && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  const targetEventId = extractEventIdFromNotification(notification);
+                  onNavigate('events', targetEventId ? { eventId: targetEventId } : undefined);
+                }}
+                className="px-3.5 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-xs transition-all cursor-pointer flex items-center gap-1.5"
+              >
+                <Calendar className="w-3.5 h-3.5" />
+                <span>View event</span>
+              </button>
+            )}
+
+            {isGuide && onNavigate && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  const targetGuideId = extractGuideIdFromNotification(notification);
+                  onNavigate('guides', targetGuideId ? { guideId: targetGuideId } : undefined);
+                }}
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-all cursor-pointer flex items-center gap-1.5"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>Read guide</span>
+              </button>
+            )}
+
+            {isPro && onNavigate && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  const targetProId = extractProIdFromNotification(notification);
+                  onNavigate('explore', targetProId ? { proId: targetProId } : undefined);
+                }}
+                className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition-all cursor-pointer flex items-center gap-1.5"
+              >
+                <User className="w-3.5 h-3.5" />
+                <span>View pro</span>
+              </button>
+            )}
+
+            {isRecommendPro && (onAddPro || onNavigate) && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  if (onAddPro) onAddPro();
+                  else onNavigate?.('explore');
+                }}
+                className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition-all cursor-pointer flex items-center gap-1.5"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>Recommend a pro</span>
+              </button>
+            )}
+
+            {isChat && onNavigate && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onNavigate('messages', notification.target_id ? { chat: { id: String(notification.target_id) } } : undefined);
+                }}
+                className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs transition-all cursor-pointer flex items-center gap-1.5"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>Reply</span>
+              </button>
+            )}
+
+            {isMarketplace && onNavigate && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onNavigate('marketplace');
+                }}
+                className="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold shadow-xs transition-all cursor-pointer flex items-center gap-1.5"
+              >
+                <ShoppingBag className="w-3.5 h-3.5" />
+                <span>Open Marketplace</span>
+              </button>
+            )}
+
+            {safeExternalLink && (
+              <a
+                href={safeExternalLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={onClose}
+                className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition-all cursor-pointer flex items-center gap-1.5"
+              >
+                <span>Open link</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            )}
+          </div>
+        </div>
+      </motion.div>
     </motion.div>
   );
 }
