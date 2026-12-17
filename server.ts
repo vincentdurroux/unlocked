@@ -381,56 +381,105 @@ async function startServer() {
     }
   });
 
-  // AI-powered pro matching endpoint (supports both /api/search and /api/ai-search)
+  // AI-powered pro matching & conversational refinement endpoint (supports both /api/search and /api/ai-search)
   app.post(["/api/search", "/api/ai-search"], async (req, res) => {
-    const { query, professionals } = req.body;
+    const rawQuery = typeof req.body?.query === "string" ? req.body.query.trim().slice(0, 400) : "";
+    const professionals = Array.isArray(req.body?.professionals) ? req.body.professionals : null;
 
-    if (!query || !query.trim() || !professionals || !Array.isArray(professionals)) {
-      return res.json({ results: [] });
+    if (!rawQuery || !professionals) {
+      return res.json({ exactMatchFound: false, summaryMessage: null, followUpQuestion: "", suggestedReplies: [], results: [] });
     }
+
+    // Sanitize optional multi-turn refinement history (max 8 prior turns)
+    const rawHistory = Array.isArray(req.body?.conversationHistory) ? req.body.conversationHistory : [];
+    const safeHistory: { role: "user" | "jane"; text: string }[] = rawHistory
+      .filter((t: any) => t && (t.role === "user" || t.role === "jane") && typeof t.text === "string" && t.text.trim())
+      .slice(-8)
+      .map((t: any) => ({
+        role: t.role === "jane" ? "jane" : "user",
+        text: String(t.text).replace(/[\r\n]+/g, " ").trim().slice(0, 280),
+      }));
+
+    // Sanitize optional active Admin learning rules (max 25 rules)
+    const rawRules = Array.isArray(req.body?.learningRules) ? req.body.learningRules : [];
+    const activeRules: {
+      id: string;
+      trigger: string;
+      instruction: string;
+      preferredCategories: string[];
+      preferredProIds: string[];
+      excludedCategories: string[];
+    }[] = rawRules
+      .filter((r: any) => r && r.active !== false && typeof r.trigger === "string" && r.trigger.trim())
+      .slice(0, 25)
+      .map((r: any) => ({
+        id: String(r.id || "").slice(0, 60),
+        trigger: String(r.trigger).replace(/[\r\n|]+/g, " ").trim().slice(0, 160),
+        instruction: String(r.instruction || "").replace(/[\r\n|]+/g, " ").trim().slice(0, 280),
+        preferredCategories: Array.isArray(r.preferredCategories)
+          ? r.preferredCategories.map((c: any) => String(c || "").trim().slice(0, 60)).filter(Boolean).slice(0, 6)
+          : [],
+        preferredProIds: Array.isArray(r.preferredProIds)
+          ? r.preferredProIds.map((id: any) => String(id || "").trim().slice(0, 60)).filter(Boolean).slice(0, 6)
+          : [],
+        excludedCategories: Array.isArray(r.excludedCategories)
+          ? r.excludedCategories.map((c: any) => String(c || "").trim().slice(0, 60)).filter(Boolean).slice(0, 6)
+          : [],
+      }));
+
+    const query = rawQuery;
+    const isRefinementTurn = safeHistory.length > 0;
+    const userTurnCount = safeHistory.filter((t) => t.role === "user").length + 1;
+
+    // Combined conversation string (all user turns + latest query) for language, neighborhood, and token matching
+    const fullUserConversation = [
+      ...safeHistory.filter((t) => t.role === "user").map((t) => t.text),
+      query,
+    ].join(" ");
 
     try {
       const qLower = query.toLowerCase().trim();
-      const qNormalized = qLower.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      const normalizeCatKey = (raw: string) =>
+        String(raw || "")
+          .trim()
+          .toLowerCase()
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "");
 
-      // Versioned cache key including directory size so newly added pros invalidate old results
-      const cacheKey = `v10_hyb_${qNormalized}__${professionals.length}`;
+      const convNormalized = normalizeCatKey(fullUserConversation);
+      const rulesFingerprint = activeRules.map((r) => `${r.id}:${r.trigger.slice(0, 20)}`).join(",");
+
+      // Versioned cache key including directory size, conversation context, and active learning rules
+      const cacheKey = `v11_chat_${convNormalized}__${professionals.length}__${rulesFingerprint.length}_${rulesFingerprint.slice(0, 80)}`;
       const cached = getCachedSearch(cacheKey);
       if (cached) {
         console.log(`[ai] Returning cached Jane search result for: "${qLower}"`);
         return res.json(cached);
       }
 
-      const cleanCell = (val: any, maxLen = 65) =>
-        String(val ?? '')
-          .replace(/[|\r\n]+/g, ' ')
-          .replace(/\s{2,}/g, ' ')
+      const cleanCell = (val: any, maxLen = 190) =>
+        String(val ?? "")
+          .replace(/[|\r\n]+/g, " ")
+          .replace(/\s{2,}/g, " ")
           .trim()
           .slice(0, maxLen);
-
-      const normalizeCatKey = (raw: string) =>
-        String(raw || '')
-          .trim()
-          .toLowerCase()
-          .normalize('NFD')
-          .replace(/[\u0300-\u036f]/g, '');
 
       const extractProCategories = (p: any): string[] => {
         const out: string[] = [];
         if (Array.isArray(p?.categories)) {
           p.categories.forEach((c: any) => {
-            const s = String(c || '').trim();
+            const s = String(c || "").trim();
             if (s) out.push(s);
           });
         }
-        if (typeof p?.category === 'string' && p.category.trim()) {
-          p.category.split(',').forEach((c: string) => {
+        if (typeof p?.category === "string" && p.category.trim()) {
+          p.category.split(",").forEach((c: string) => {
             const s = c.trim();
             if (s) out.push(s);
           });
         }
-        if (typeof p?.profession === 'string' && p.profession.trim()) {
-          p.profession.split(',').forEach((c: string) => {
+        if (typeof p?.profession === "string" && p.profession.trim()) {
+          p.profession.split(",").forEach((c: string) => {
             const s = c.trim();
             if (s) out.push(s);
           });
@@ -438,7 +487,7 @@ async function startServer() {
         return Array.from(new Set(out));
       };
 
-      // 1. Collect all unique categories across the entire directory (tiny token footprint)
+      // 1. Collect all unique categories across the entire directory
       const uniqueCategoriesMap = new Map<string, string>();
       professionals.forEach((p: any) => {
         extractProCategories(p).forEach((cat) => {
@@ -450,64 +499,153 @@ async function startServer() {
       });
       const directoryCategories = Array.from(uniqueCategoriesMap.values()).sort();
 
-      // 2. Build a compact shortlist of individual pros (for name, company, or bio-only specialty searches)
-      const queryTokens = qNormalized
-        .split(/[\s,.'"-]+/)
-        .filter((t: string) => t.length >= 3);
+      // 2. Determine which Admin Learning Rules match this conversation for deterministic boosting + prompt inclusion
+      const matchedLearningRules = activeRules.filter((rule) => {
+        const triggerTerms = normalizeCatKey(rule.trigger)
+          .split(/[,;/|]+/)
+          .map((t) => t.trim())
+          .filter((t) => t.length >= 2);
+        return triggerTerms.some((term) => {
+          if (convNormalized.includes(term)) return true;
+          const words = term.split(/\s+/).filter((w) => w.length >= 3);
+          return words.length > 0 && words.every((w) => convNormalized.includes(w));
+        });
+      });
+
+      const rulePreferredProIds = new Set<string>();
+      const rulePreferredCatKeys = new Set<string>();
+      const ruleExcludedCatKeys = new Set<string>();
+      matchedLearningRules.forEach((rule) => {
+        rule.preferredProIds.forEach((id) => rulePreferredProIds.add(String(id)));
+        rule.preferredCategories.forEach((c) => {
+          const k = normalizeCatKey(c);
+          if (k) rulePreferredCatKeys.add(k);
+        });
+        rule.excludedCategories.forEach((c) => {
+          const k = normalizeCatKey(c);
+          if (k) ruleExcludedCatKeys.add(k);
+        });
+      });
+
+      // 3. Build a richer, smarter shortlist of individual pros across the ENTIRE directory
+      const convTokens = Array.from(
+        new Set(
+          convNormalized
+            .split(/[\s,.'"-?!]+/)
+            .filter((t: string) => t.length >= 3)
+        )
+      );
 
       const recommendedPros = professionals.filter((p: any) => p && p.is_recommended !== false);
       const nonRecommendedPros = professionals.filter((p: any) => p && p.is_recommended === false);
 
-      const keywordMatchedNonRec = queryTokens.length > 0
-        ? nonRecommendedPros
-            .filter((p: any) => {
-              const hay = `${p.name || ''} ${p.company_name || ''} ${p.location || ''} ${p.bio || p.description || ''}`
-                .toLowerCase()
-                .normalize('NFD')
-                .replace(/[\u0300-\u036f]/g, '');
-              return queryTokens.some((tok: string) => hay.includes(tok));
-            })
-            .slice(0, 20)
-        : [];
+      const scoreProForShortlist = (p: any): number => {
+        if (!p) return 0;
+        let s = 0;
+        if (rulePreferredProIds.has(String(p.id))) s += 100;
+        const cats = extractProCategories(p);
+        if (cats.some((c) => rulePreferredCatKeys.has(normalizeCatKey(c)))) s += 30;
+        if (convTokens.length > 0) {
+          const quals = Array.isArray(p.top_qualities) ? p.top_qualities.join(" ") : "";
+          const langs = Array.isArray(p.languages) ? p.languages.join(" ") : "";
+          const hay = normalizeCatKey(
+            `${p.name || ""} ${p.company_name || ""} ${cats.join(" ")} ${quals} ${langs} ${p.location || ""} ${p.bio || p.description || ""}`
+          );
+          for (const tok of convTokens) {
+            if (hay.includes(tok)) s += 10;
+          }
+        }
+        return s;
+      };
 
       const featuredProsMap = new Map<string, any>();
-      recommendedPros.slice(0, 65).forEach((p: any) => {
-        if (p?.id != null) featuredProsMap.set(String(p.id), p);
+
+      // Always include pros explicitly favored by matched admin learning rules first
+      professionals.forEach((p: any) => {
+        if (p?.id != null && rulePreferredProIds.has(String(p.id))) {
+          featuredProsMap.set(String(p.id), p);
+        }
       });
-      keywordMatchedNonRec.forEach((p: any) => {
+
+      // Include top keyword/specialty matches across ALL pros (recommended and Google)
+      const rankedMatches = [...professionals]
+        .map((p) => ({ p, s: scoreProForShortlist(p) }))
+        .filter((x) => x.s > 0)
+        .sort((a, b) => b.s - a.s)
+        .slice(0, 55);
+
+      rankedMatches.forEach(({ p }) => {
         if (p?.id != null && !featuredProsMap.has(String(p.id))) {
           featuredProsMap.set(String(p.id), p);
         }
       });
 
+      // Fill remaining shortlist slots with recommended pros (up to 110 total featured pros)
+      for (const p of recommendedPros) {
+        if (featuredProsMap.size >= 110) break;
+        if (p?.id != null && !featuredProsMap.has(String(p.id))) {
+          featuredProsMap.set(String(p.id), p);
+        }
+      }
+
+      // If still small, fill with remaining non-recommended pros
+      for (const p of nonRecommendedPros) {
+        if (featuredProsMap.size >= 115) break;
+        if (p?.id != null && !featuredProsMap.has(String(p.id))) {
+          featuredProsMap.set(String(p.id), p);
+        }
+      }
+
       const featuredRows = Array.from(featuredProsMap.values()).map((p: any) => {
-        const cats = extractProCategories(p).join(', ');
-        const langs = Array.isArray(p.languages) ? p.languages.join(', ') : '';
+        const cats = extractProCategories(p).join(", ");
+        const langs = Array.isArray(p.languages) ? p.languages.join(", ") : "";
+        const quals = Array.isArray(p.top_qualities) ? p.top_qualities.slice(0, 3).join(", ") : "";
         return [
           cleanCell(p.id, 40),
           cleanCell(p.name, 45),
-          cleanCell(cats, 40),
-          cleanCell(langs, 30),
-          cleanCell(p.location, 30),
-          cleanCell(p.bio || p.description, 65)
-        ].join('|');
-      }).join('\n');
+          cleanCell(cats, 45),
+          cleanCell(langs, 35),
+          cleanCell(p.location, 35),
+          cleanCell(quals, 65),
+          cleanCell(p.bio || p.description, 190),
+        ].join("|");
+      }).join("\n");
 
-      const sysInstruction = `You are Jane, the AI matching assistant for "MyCityUnlocked", a local professionals directory in Valencia, Spain.
-Given a user query, the list of AVAILABLE CATEGORIES in our directory, and a compact list of FEATURED PROS (ID|Name|Categories|Languages|Location|Bio), determine which categories and/or specific pros match the request.
+      const learningRulesSection = activeRules.length > 0
+        ? [
+            ``,
+            `ADMIN LEARNED RULES & COMMUNITY INSIGHTS (follow these strictly when relevant to the user's need):`,
+            ...activeRules.map((r, idx) => {
+              const extras: string[] = [];
+              if (r.preferredCategories.length > 0) extras.push(`Prefer categories: ${r.preferredCategories.join(", ")}`);
+              if (r.preferredProIds.length > 0) extras.push(`Prefer pro IDs: ${r.preferredProIds.join(", ")}`);
+              if (r.excludedCategories.length > 0) extras.push(`Avoid categories: ${r.excludedCategories.join(", ")}`);
+              return `${idx + 1}. When user mentions "${r.trigger}": ${r.instruction || "Apply preference."}${extras.length > 0 ? ` [${extras.join(" | ")}]` : ""}`;
+            }),
+          ].join("\n")
+        : "";
+
+      const sysInstruction = `You are Jane, the AI matching & conversational refinement assistant for "MyCityUnlocked", a local professionals directory in Valencia, Spain.
+Given a user query (plus any prior refinement turns), the AVAILABLE CATEGORIES in our directory, and a rich list of FEATURED PROS (ID|Name|Categories|Languages|Location|Qualities|Bio), determine which categories and/or specific pros best match the user's FULL request, and optionally ask 1 short clarifying follow-up question to narrow down the results further.
 
 RULES:
-1. CATEGORY-FIRST MATCHING: Use "matchedCategories" (choosing ONLY exact names from AVAILABLE CATEGORIES) whenever the user wants a profession, trade, or symptom-based specialty:
+1. CATEGORY-FIRST + SPECIALTY MATCHING: Use "matchedCategories" (choosing ONLY exact names from AVAILABLE CATEGORIES) whenever the user wants a profession, trade, or symptom-based specialty:
    - Back/neck/muscle/joint pain ("mal de dos", "back pain", "sciatica", "hernia"): match Physiotherapist/Kiné/Fisio, Osteopath, Chiropractor, Doctor/GP, Therapeutic Massage/Acupuncture (score 75-95).
    - Stress/anxiety/burnout/mental health: match Psychologist, Therapist, Counselor, Life Coach.
    - Home leaks/repairs/renovation ("fuite d'eau", "water leak"): match Plumber, Handyman, Electrician, Contractor (never wellness/massage).
    - Relocation/moving ("déménagement", "moving"): match Mover, Real Estate, Relocation, Gestor, Handyman.
    - Legal/tax/business/visa ("autonomo", "NIE", "taxes"): match Lawyer, Gestor, Tax Advisor, Accountant, Notary.
    - Dental/teeth: match Dentist, Orthodontist, Oral Surgeon.
-2. SPECIFIC PRO MATCHES: Use "matchedProIds" ONLY when a specific pro from FEATURED PROS matches by personal/company name OR offers a niche specialty mentioned in their bio that isn't already covered by "matchedCategories" (max 10 items).
-3. MULTILINGUAL SYNONYMS (EN/FR/ES/CA): Recognize all translations (coiffeur/peluquero/hairdresser; médecin/médico/doctor; plombier/fontanero/plumber; serrurier/cerrajero/locksmith; avocat/abogado/lawyer; kiné/fisioterapeuta/physiotherapist; jardin/jardinier/paysagiste/jardinero/gardener/landscaper; piscine/piscina/pool; clim/aire acondicionado/HVAC; bricoleur/manitas/handyman).
-4. SPECIFIC NEIGHBORHOODS: If the query mentions a specific neighborhood/town (e.g. "Ruzafa", "Carmen", "Paterna", "Alboraya"), put it in "requestedNeighborhoods" (do NOT include generic "Valencia" or "Spain").
-5. ENGLISH & CONCISE OUTPUT: Always write "summaryMessage" (1-2 friendly English sentences, max 22 words) and each "reason" (max 12 words, English). Set exactMatchFound=true only if at least one category or pro matches with score >= 40.`;
+2. SPECIFIC PRO MATCHES: Use "matchedProIds" when a specific pro from FEATURED PROS matches by personal/company name OR clearly fits a niche specialty/constraint in their Bio or Qualities (e.g., pediatric, home visits, curly hair, specific language/neighborhood, or referenced by an Admin Learned Rule). Up to 15 items.
+3. CONVERSATION MEMORY: If CONVERSATION HISTORY is provided, combine ALL prior user requirements with the latest refinement turn (never forget the original trade/need when the user answers a follow-up like "French speaking" or "in Ruzafa" or "for kids").
+4. MULTILINGUAL SYNONYMS (EN/FR/ES/CA): Recognize all translations (coiffeur/peluquero/hairdresser; médecin/médico/doctor; plombier/fontanero/plumber; serrurier/cerrajero/locksmith; avocat/abogado/lawyer; kiné/fisioterapeuta/physiotherapist; jardin/jardinier/paysagiste/jardinero/gardener/landscaper; piscine/piscina/pool; clim/aire acondicionado/HVAC; bricoleur/manitas/handyman).
+5. SPECIFIC NEIGHBORHOODS: If the conversation mentions a specific neighborhood/town (e.g. "Ruzafa", "Carmen", "Paterna", "Alboraya"), put it in "requestedNeighborhoods" (do NOT include generic "Valencia" or "Spain").
+6. CONVERSATIONAL FOLLOW-UP ("followUpQuestion" & "suggestedReplies"):
+   - Ask 1 crisp, friendly follow-up question in English (max 16 words) ONLY when narrowing down would genuinely help (e.g. multiple sub-specialties, spoken language not yet specified, neighborhood preference, adult vs child, urgent/home visit).
+   - Provide 2 to 4 short clickable "suggestedReplies" (2-4 words each, in English) grounded in real options available in the directory (e.g. languages like "French speaking", "English speaking", sub-specialties, or neighborhoods like "In Ruzafa").
+   - Never re-ask a constraint the user ALREADY specified in the conversation!
+   - If the search is already ultra-specific (direct pro name match, or turn >= 3, or 0 results with no obvious clarification), set "followUpQuestion" to "" and "suggestedReplies" to [].
+7. ENGLISH & CONCISE OUTPUT: Always write "summaryMessage" (1-2 friendly English sentences, max 24 words) and each "reason" (max 13 words, English). Set exactMatchFound=true only if at least one category or pro matches with score >= 40.${learningRulesSection}`;
 
       const existingInFlight = inFlightAiSearches.get(cacheKey);
       if (existingInFlight) {
@@ -516,15 +654,29 @@ RULES:
       }
 
       const searchPromise = (async () => {
+      const historyBlock = safeHistory.length > 0
+        ? [
+            `CONVERSATION HISTORY (previous turns in this refinement chat):`,
+            ...safeHistory.map((t) => `${t.role === "user" ? "User" : "Jane"}: ${t.text}`),
+            ``,
+            `LATEST USER REFINEMENT (Turn ${userTurnCount}): "${query}"`,
+          ].join("\n")
+        : `USER QUERY (Turn 1): "${query}"`;
+
       const promptContents = [
-        `Query: "${query}"`,
+        historyBlock,
         ``,
         `AVAILABLE CATEGORIES (${directoryCategories.length}):`,
         directoryCategories.join(", ") || "(none)",
         ``,
-        `FEATURED PROS (ID|Name|Categories|Languages|Location|Bio):`,
-        featuredRows || "(none)"
+        `FEATURED PROS (ID|Name|Categories|Languages|Location|Qualities|Bio):`,
+        featuredRows || "(none)",
       ].join("\n");
+
+      // Use Gemini 4 Hydrogen first on multi-turn refinement for sharper nuance, Flash Lite first on Turn 1 for speed
+      const modelOrder = isRefinementTurn
+        ? ["gemini-4-hydrogen", "gemini-3.1-flash-lite"]
+        : ["gemini-3.1-flash-lite", "gemini-4-hydrogen"];
 
       const response = await generateContentWithFallback(
         {
@@ -532,12 +684,18 @@ RULES:
           config: {
             systemInstruction: sysInstruction,
             responseMimeType: "application/json",
-            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+            thinkingConfig: { thinkingLevel: isRefinementTurn ? ThinkingLevel.LOW : ThinkingLevel.MINIMAL },
             responseSchema: {
               type: Type.OBJECT,
               properties: {
                 exactMatchFound: { type: Type.BOOLEAN, description: "True if at least one direct match (score >= 40) exists in directory." },
-                summaryMessage: { type: Type.STRING, description: "Short, friendly 1-2 sentence English explanation (max 22 words) from Jane." },
+                summaryMessage: { type: Type.STRING, description: "Short, friendly 1-2 sentence English explanation (max 24 words) from Jane." },
+                followUpQuestion: { type: Type.STRING, description: "1 short clarifying English question (max 16 words) to refine results, or empty string if already narrow." },
+                suggestedReplies: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                  description: "0 to 4 short clickable reply options (2-4 words each) for followUpQuestion."
+                },
                 matchedCategories: {
                   type: Type.ARRAY,
                   items: {
@@ -545,7 +703,7 @@ RULES:
                     properties: {
                       category: { type: Type.STRING, description: "Exact category name from AVAILABLE CATEGORIES" },
                       score: { type: Type.INTEGER, description: "Relevancy score 1-100" },
-                      reason: { type: Type.STRING, description: "Concise English reason (max 12 words)" }
+                      reason: { type: Type.STRING, description: "Concise English reason (max 13 words)" }
                     },
                     required: ["category", "score", "reason"]
                   }
@@ -557,7 +715,7 @@ RULES:
                     properties: {
                       id: { type: Type.STRING, description: "Specific pro ID from FEATURED PROS" },
                       score: { type: Type.INTEGER, description: "Relevancy score 1-100" },
-                      reason: { type: Type.STRING, description: "Concise English reason (max 12 words)" }
+                      reason: { type: Type.STRING, description: "Concise English reason (max 13 words)" }
                     },
                     required: ["id", "score", "reason"]
                   }
@@ -567,11 +725,11 @@ RULES:
                   items: { type: Type.STRING }
                 }
               },
-              required: ["exactMatchFound", "summaryMessage", "matchedCategories", "matchedProIds", "requestedNeighborhoods"]
+              required: ["exactMatchFound", "summaryMessage", "followUpQuestion", "suggestedReplies", "matchedCategories", "matchedProIds", "requestedNeighborhoods"]
             }
           }
         },
-        ["gemini-3.1-flash-lite", "gemini-4-hydrogen", "gemini-4-neon"]
+        modelOrder
       );
 
       const parsedData = extractJsonFromModelResponse(response.text || "{}");
@@ -579,6 +737,18 @@ RULES:
       let summaryMessage: string | null = typeof parsedData?.summaryMessage === "string" && parsedData.summaryMessage.trim()
         ? parsedData.summaryMessage.trim()
         : null;
+      let followUpQuestion: string = typeof parsedData?.followUpQuestion === "string"
+        ? parsedData.followUpQuestion.trim().slice(0, 140)
+        : "";
+      let suggestedReplies: string[] = Array.isArray(parsedData?.suggestedReplies)
+        ? Array.from(
+            new Set(
+              parsedData.suggestedReplies
+                .filter((s: any) => typeof s === "string" && s.trim().length > 1)
+                .map((s: string) => s.trim().slice(0, 42))
+            )
+          ).slice(0, 4) as string[]
+        : [];
 
       const matchedCategories: { category: string; score: number; reason: string }[] = Array.isArray(parsedData?.matchedCategories)
         ? parsedData.matchedCategories.filter((c: any) => c && typeof c.category === "string" && (Number(c.score) || 0) > 0)
@@ -588,8 +758,8 @@ RULES:
         : [];
       const requestedNeighborhoods: string[] = Array.isArray(parsedData?.requestedNeighborhoods)
         ? parsedData.requestedNeighborhoods
-            .map((n: any) => normalizeCatKey(String(n || '')))
-            .filter((n: string) => n && !['valencia', 'valence', 'spain', 'espana', 'espagne'].includes(n))
+            .map((n: any) => normalizeCatKey(String(n || "")))
+            .filter((n: string) => n && !["valencia", "valence", "spain", "espana", "espagne"].includes(n))
         : [];
 
       // Build normalized lookup of matched categories
@@ -600,7 +770,17 @@ RULES:
         const sc = Math.min(100, Math.max(1, Number(mc.score) || 0));
         const existing = catScoreMap.get(key);
         if (!existing || sc > existing.score) {
-          catScoreMap.set(key, { score: sc, reason: String(mc.reason || '').trim() });
+          catScoreMap.set(key, { score: sc, reason: String(mc.reason || "").trim() });
+        }
+      });
+
+      // Deterministic boost for admin-learned preferred categories when trigger matched
+      rulePreferredCatKeys.forEach((catKey) => {
+        const existing = catScoreMap.get(catKey);
+        if (!existing) {
+          catScoreMap.set(catKey, { score: 86, reason: "Prioritized category for this request." });
+        } else {
+          catScoreMap.set(catKey, { score: Math.min(98, existing.score + 8), reason: existing.reason });
         }
       });
 
@@ -610,7 +790,17 @@ RULES:
         const sc = Math.min(100, Math.max(1, Number(mp.score) || 0));
         const existing = directIdMap.get(idKey);
         if (!existing || sc > existing.score) {
-          directIdMap.set(idKey, { score: sc, reason: String(mp.reason || '').trim() });
+          directIdMap.set(idKey, { score: sc, reason: String(mp.reason || "").trim() });
+        }
+      });
+
+      // Deterministic boost for admin-learned preferred pro IDs when trigger matched
+      rulePreferredProIds.forEach((proId) => {
+        const existing = directIdMap.get(proId);
+        if (!existing) {
+          directIdMap.set(proId, { score: 92, reason: "Recommended specialist for this specific need." });
+        } else {
+          directIdMap.set(proId, { score: Math.min(100, existing.score + 8), reason: existing.reason });
         }
       });
 
@@ -626,13 +816,21 @@ RULES:
         let bestScore = 0;
         let bestReason = "";
 
-        // Check category match
         const proCats = extractProCategories(p);
+        const isExcludedByRule =
+          ruleExcludedCatKeys.size > 0 &&
+          !rulePreferredProIds.has(idStr) &&
+          proCats.length > 0 &&
+          proCats.every((c) => ruleExcludedCatKeys.has(normalizeCatKey(c)));
+
+        if (isExcludedByRule) return;
+
+        // Check category match
         for (const c of proCats) {
           const cKey = normalizeCatKey(c);
+          if (ruleExcludedCatKeys.has(cKey)) continue;
           let match = catScoreMap.get(cKey);
           if (!match) {
-            // Soft match if category string contains matched category or vice-versa (e.g. "Family Lawyer" vs "Lawyer")
             for (const [mKey, mVal] of catScoreMap.entries()) {
               if (mKey.length >= 4 && (cKey === mKey || cKey.includes(mKey) || mKey.includes(cKey))) {
                 if (!match || mVal.score > match.score) match = mVal;
@@ -658,23 +856,23 @@ RULES:
         const isRec = p.is_recommended !== false;
         let finalScore = isRec ? bestScore : Math.max(bestScore >= 40 ? 45 : bestScore, Math.min(82, bestScore - 8));
 
-        // Neighborhood relevance boost if user requested a specific area
+        // Neighborhood relevance boost if user requested a specific area across the conversation
         if (requestedNeighborhoods.length > 0 && p.location) {
           const locNorm = normalizeCatKey(String(p.location));
           if (requestedNeighborhoods.some((nb) => locNorm.includes(nb))) {
-            finalScore = Math.min(100, finalScore + 6);
+            finalScore = Math.min(100, finalScore + 8);
           }
         }
 
         results.push({
           id: idStr,
           score: Math.round(finalScore),
-          reasonUrlExcerpt: bestReason || `Matched ${proCats[0] || 'professional'} in Valencia.`
+          reasonUrlExcerpt: bestReason || `Matched ${proCats[0] || "professional"} in Valencia.`
         });
       });
 
-      // Check if user requested a specific spoken language
-      const requestedLangs = detectRequestedLanguages(query);
+      // Check if user requested a specific spoken language anywhere in the conversation
+      const requestedLangs = detectRequestedLanguages(fullUserConversation);
       if (requestedLangs.length > 0) {
         const matchingSpeakers = results.filter((r) => {
           if ((r.score || 0) <= 0) return false;
@@ -695,7 +893,7 @@ RULES:
 
           exactMatchFound = true;
           if (!summaryMessage) {
-            summaryMessage = `Here are the recommended professionals who speak ${requestedLangs.join(', ')}.`;
+            summaryMessage = `Here are the recommended professionals who speak ${requestedLangs.join(", ")}.`;
           }
         }
       }
@@ -715,7 +913,31 @@ RULES:
         exactMatchFound = false;
       }
 
-      const responsePayload = { exactMatchFound, summaryMessage, results };
+      // Don't bother asking a follow-up if the list is already narrowed to <= 2 results or after 3 user refinement turns
+      if (results.length <= 2 || userTurnCount >= 4) {
+        followUpQuestion = "";
+        suggestedReplies = [];
+      } else if (followUpQuestion && suggestedReplies.length === 0) {
+        // Generate grounded quick-reply options from actual matched pros' languages/areas if model forgot them
+        const fallbackOptions: string[] = [];
+        if (requestedLangs.length === 0) {
+          const hasFrench = results.some((r) => proSpeaksAnyLanguage(proLookup[r.id], ["French"]));
+          const hasEnglish = results.some((r) => proSpeaksAnyLanguage(proLookup[r.id], ["English"]));
+          const hasSpanish = results.some((r) => proSpeaksAnyLanguage(proLookup[r.id], ["Spanish"]));
+          if (hasFrench) fallbackOptions.push("French speaking");
+          if (hasEnglish) fallbackOptions.push("English speaking");
+          if (hasSpanish && fallbackOptions.length < 3) fallbackOptions.push("Spanish speaking");
+        }
+        suggestedReplies = fallbackOptions.slice(0, 3);
+      }
+
+      const responsePayload = {
+        exactMatchFound,
+        summaryMessage,
+        followUpQuestion,
+        suggestedReplies,
+        results,
+      };
       setCachedSearch(cacheKey, responsePayload);
       return responsePayload;
       })();

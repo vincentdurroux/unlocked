@@ -7,11 +7,14 @@ import { InAppNotificationCenter, InAppToastBanner, InAppNotificationDetailModal
 import { getCategoryWithEmoji, parseDescriptionSections, renderFormattedContent, cleanDuplicateEmojis } from './components/AdminAiEventSearch';
 import { ReferralSurveyModal, REFERRAL_OPTIONS } from './components/ReferralSurveyModal';
 import { MobileAppDownloadBanner } from './components/MobileAppDownloadBanner';
+import { JaneRefinementChat } from './components/JaneRefinementChat';
+import { janeLearningService, createJaneSessionId, type JaneChatTurn, type JaneLearningRule } from './services/janeLearningService';
 
 const AdminAiEventSearch = React.lazy(() => import('./components/AdminAiEventSearch').then(m => ({ default: m.AdminAiEventSearch })));
 const AdminEventsManager = React.lazy(() => import('./components/AdminEventsManager').then(m => ({ default: m.AdminEventsManager })));
 const AdminAnalytics = React.lazy(() => import('./components/AdminAnalytics').then(m => ({ default: m.AdminAnalytics })));
 const AdminGooglePlacesFinder = React.lazy(() => import('./components/AdminGooglePlacesFinder').then(m => ({ default: m.AdminGooglePlacesFinder })));
+const AdminJaneTrainingPanel = React.lazy(() => import('./components/AdminJaneTrainingPanel').then(m => ({ default: m.AdminJaneTrainingPanel })));
 import { 
   Home, 
   Search, 
@@ -9136,7 +9139,7 @@ function AdminView({
   const [recommendations, setRecommendations] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [dashboardCategory, setDashboardCategory] = useState<'pros' | 'events' | 'testimonies' | 'reported_users' | 'highlights' | 'guides' | 'announcements' | 'analytics'>('pros');
-  const [activeTab, setActiveTab ] = useState<'recommendations' | 'add_pro' | 'edit_pro' | 'add_event' | 'edit_event' | 'all_events' | 'ai_event_search' | 'completed' | 'refused' | 'import_csv' | 'google_places'>('completed');
+  const [activeTab, setActiveTab ] = useState<'recommendations' | 'add_pro' | 'edit_pro' | 'add_event' | 'edit_event' | 'all_events' | 'ai_event_search' | 'completed' | 'refused' | 'import_csv' | 'google_places' | 'jane_training'>('completed');
   const [activeRecId, setActiveRecId] = useState<string | null>(null);
   const [editingProId, setEditingProId] = useState<string | null>(null);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
@@ -11133,6 +11136,24 @@ function AdminView({
                     {refusedRecsCount}
                   </span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('jane_training');
+                    setActiveRecId(null);
+                    setEditingProId(null);
+                    setSelectedFile(null);
+                  }}
+                  className={cn(
+                    "flex-1 lg:flex-none px-3.5 py-2 rounded-lg text-xs font-semibold transition-all whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 cursor-pointer",
+                    activeTab === 'jane_training'
+                      ? "bg-white text-brand-blue shadow-xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  )}
+                >
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <span>Jane AI</span>
+                </button>
               </div>
 
               {/* Right: Clear Creation & Import Actions */}
@@ -12340,6 +12361,17 @@ function AdminView({
 
               {activeTab === 'edit_pro' && renderProForm('edit')}
               {activeTab === 'add_pro' && renderProForm('add')}
+              {activeTab === 'jane_training' && (
+                <React.Suspense
+                  fallback={
+                    <div className="bg-white rounded-2xl border border-slate-200/90 p-10 text-center text-xs text-slate-400">
+                      Loading Jane AI training console…
+                    </div>
+                  }
+                >
+                  <AdminJaneTrainingPanel professionals={completedPros} />
+                </React.Suspense>
+              )}
 
               {activeTab === 'completed' && (() => {
                 const prosInActiveTab = completedPros.filter(pro =>
@@ -19609,7 +19641,7 @@ function computeProSearchScore(pro: any, searchStr: string): number {
   return 0;
 }
 
-  // AI-powered Search states
+  // AI-powered Search & Conversational Refinement states
   const [aiResults, setAiResults] = useState<{ [key: string]: { score: number; reason: string } } | null>(null);
   const [aiExactMatch, setAiExactMatch] = useState<boolean>(true);
   const [aiSummaryMessage, setAiSummaryMessage] = useState<string | null>(null);
@@ -19618,6 +19650,21 @@ function computeProSearchScore(pro: any, searchStr: string): number {
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiQuery, setAiQuery] = useState('');
   const [searchMode, setSearchMode] = useState<'standard' | 'ai'>(() => initialProId ? 'standard' : 'ai');
+  const [janeSessionId, setJaneSessionId] = useState<string | null>(null);
+  const [janeTurns, setJaneTurns] = useState<JaneChatTurn[]>([]);
+  const [janeFollowUpQuestion, setJaneFollowUpQuestion] = useState<string>('');
+  const [janeSuggestedReplies, setJaneSuggestedReplies] = useState<string[]>([]);
+  const [janeFeedback, setJaneFeedback] = useState<'helpful' | 'not_helpful' | null>(null);
+  const [isRefiningWithJane, setIsRefiningWithJane] = useState(false);
+  const [janeLearningRules, setJaneLearningRules] = useState<JaneLearningRule[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    janeLearningService.getRules().then((loaded) => {
+      if (active) setJaneLearningRules(loaded);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   // Debounce & In-flight request cancellation refs
   const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -19727,8 +19774,10 @@ function computeProSearchScore(pro: any, searchStr: string): number {
    }
   }, [searchMode]);
 
-  // Hook up handleSearchSubmit to perform directory search (instant local search when Jane AI is paused)
-  const handleSearchSubmit = async (overrideQuery?: string) => {
+  // Hook up handleSearchSubmit to perform directory search & multi-turn Jane refinement
+  const handleSearchSubmit = async (
+    overrideQuery?: string | { __isRefinement: true; text: string }
+  ) => {
     // Clear typing debounce
     if (typingTimeoutRef.current) {
       clearTimeout(typingTimeoutRef.current);
@@ -19736,7 +19785,12 @@ function computeProSearchScore(pro: any, searchStr: string): number {
     }
     setIsTyping(false);
 
-    const trimmed = (typeof overrideQuery === 'string' ? overrideQuery : search).trim();
+    const isRefinement = Boolean(overrideQuery && typeof overrideQuery === 'object' && overrideQuery.__isRefinement);
+    const rawText = typeof overrideQuery === 'string'
+      ? overrideQuery
+      : (overrideQuery && typeof overrideQuery === 'object' ? overrideQuery.text : search);
+    const trimmed = (rawText || '').trim();
+
     if (!trimmed) {
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
@@ -19753,12 +19807,15 @@ function computeProSearchScore(pro: any, searchStr: string): number {
       setDeferredSearch('');
       setAiQuery('');
       setAiError(null);
+      setJaneSessionId(null);
+      setJaneTurns([]);
+      setJaneFollowUpQuestion('');
+      setJaneSuggestedReplies([]);
+      setJaneFeedback(null);
       return;
     }
 
     if (IS_JANE_AI_PAUSED) {
-      // Jane AI is currently paused to avoid API limits.
-      // Immediate, zero-latency catalog search preserving the full user experience:
       setAiLoading(false);
       setIsSearching(false);
       setAiError(null);
@@ -19771,7 +19828,6 @@ function computeProSearchScore(pro: any, searchStr: string): number {
       setAiSummaryMessage(null);
       scrollToResults();
 
-      // Background analytics log
       searchService.saveSearch(
         trimmed,
         'catalog_search',
@@ -19782,7 +19838,7 @@ function computeProSearchScore(pro: any, searchStr: string): number {
     }
 
     // Debounce / duplicate prevention: if already loading with identical query, skip
-    if (aiLoading && aiQuery === trimmed) {
+    if ((aiLoading || isRefiningWithJane) && !isRefinement && aiQuery === trimmed) {
       return;
     }
 
@@ -19798,15 +19854,29 @@ function computeProSearchScore(pro: any, searchStr: string): number {
     abortControllerRef.current = controller;
 
     setIsInputFocused(false);
-    
-    setIsSearching(true);
-    setAiLoading(true);
-    setSearchProgress(5);
+
+    const activeSessionId = isRefinement && janeSessionId ? janeSessionId : createJaneSessionId();
+    const priorHistory: JaneChatTurn[] = isRefinement ? janeTurns : [];
+    const rootQuery = isRefinement && aiQuery ? aiQuery : trimmed;
+
+    if (isRefinement) {
+      setIsRefiningWithJane(true);
+    } else {
+      setIsSearching(true);
+      setAiLoading(true);
+      setSearchProgress(5);
+      setAiResults(null);
+      setAiQuery(trimmed);
+      setDeferredSearch(trimmed);
+      setJaneSessionId(activeSessionId);
+      setJaneTurns([]);
+      setJaneFollowUpQuestion('');
+      setJaneSuggestedReplies([]);
+      setJaneFeedback(null);
+    }
+
     setAiError(null);
     setIsSearchTakingLonger(false);
-    setAiResults(null);
-    setAiQuery(trimmed);
-    setDeferredSearch(trimmed);
     // Ensure all disciplines matched by Jane (physio, osteo, doctor, etc.) can be displayed
     setSelectedCategory('All');
 
@@ -19815,37 +19885,44 @@ function computeProSearchScore(pro: any, searchStr: string): number {
       setIsSearchTakingLonger(true);
     }, 8000);
 
-    // Hard timeout if search does not complete after 38 seconds (gives server primary + fallback chain full budget)
+    // Hard timeout if search does not complete after 38 seconds
     const hardTimeoutId = setTimeout(() => {
       if (controller && !controller.signal.aborted) {
         controller.abort();
         setAiLoading(false);
         setIsSearching(false);
+        setIsRefiningWithJane(false);
         setIsSearchTakingLonger(false);
         setAiError("Jane is taking longer than expected right now. Please try again in a few seconds, or browse by category.");
       }
     }, 38000);
 
-    // Create a compact payload to avoid sending large images/reviews over the wire and blowing Gemini token limits
-    // Note: Reviews/ratings are deliberately excluded so they NEVER influence the Jane match score
+    // Send richer pro context (260-char bio + top qualities) so Jane sees sub-specialties cleanly
     const compactPros = (allPros || []).map((p: any) => ({
       id: p.id,
       name: p.name,
       company_name: p.company_name || "",
       category: p.category || p.profession || "",
       categories: p.categories || (typeof p.profession === 'string' ? p.profession.split(',').map((s: string) => s.trim()) : []),
-      bio: (p.bio || p.description || "").slice(0, 180),
-      top_qualities: (p.top_qualities || []).slice(0, 3),
+      bio: (p.bio || p.description || "").slice(0, 260),
+      top_qualities: (p.top_qualities || []).slice(0, 4),
       languages: p.languages || [],
       location: p.location || "",
       is_recommended: p.is_recommended ?? true
     }));
 
+    const activeRules = janeLearningRules.filter((r) => r.active);
+
     try {
       const response = await fetch("/api/search", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query: trimmed, professionals: compactPros }),
+        body: JSON.stringify({
+          query: trimmed,
+          professionals: compactPros,
+          conversationHistory: priorHistory.map((t) => ({ role: t.role, text: t.text })),
+          learningRules: activeRules,
+        }),
         signal: controller.signal,
       });
 
@@ -19873,9 +19950,11 @@ function computeProSearchScore(pro: any, searchStr: string): number {
           setAiError(errorMsg);
         }
         console.warn(`[Search] Jane AI unavailable (HTTP ${response.status}): ${errorMsg}`);
-        setAiResults(null);
-        setAiExactMatch(true);
-        setAiSummaryMessage(null);
+        if (!isRefinement) {
+          setAiResults(null);
+          setAiExactMatch(true);
+          setAiSummaryMessage(null);
+        }
         return;
       }
 
@@ -19884,7 +19963,7 @@ function computeProSearchScore(pro: any, searchStr: string): number {
       if (!data) {
         throw new Error("Could not retrieve search results.");
       }
-      
+
       let exactMatch = true;
       let summaryMsg: string | null = null;
 
@@ -19895,11 +19974,20 @@ function computeProSearchScore(pro: any, searchStr: string): number {
         summaryMsg = data.summaryMessage.trim();
       }
 
+      const nextFollowUp = typeof data.followUpQuestion === 'string' ? data.followUpQuestion.trim() : '';
+      const nextSuggestions = Array.isArray(data.suggestedReplies)
+        ? data.suggestedReplies.filter((s: any) => typeof s === 'string' && s.trim()).slice(0, 4)
+        : [];
+
       const resultsDict: { [key: string]: { score: number; reason: string } } = {};
       let rawResults = Array.isArray(data.results) ? data.results : (Array.isArray(data) ? data : []);
 
-      // Spoken language filter enforcement
-      const requestedLangs = detectRequestedLanguages(trimmed);
+      // Spoken language filter enforcement across the entire conversation thread
+      const combinedConversationText = [
+        ...priorHistory.filter((t) => t.role === 'user').map((t) => t.text),
+        trimmed,
+      ].join(' ');
+      const requestedLangs = detectRequestedLanguages(combinedConversationText);
       if (requestedLangs.length > 0) {
         const proLookup: Record<string, any> = {};
         (allPros || []).forEach((p: any) => {
@@ -19914,7 +20002,6 @@ function computeProSearchScore(pro: any, searchStr: string): number {
         });
 
         if (matchingSpeakers.length > 0) {
-          // If at least one matching speaker is found, strictly omit non-speakers!
           rawResults = rawResults.filter((r: any) => {
             const pro = proLookup[String(r.id)];
             return pro && proSpeaksAnyLanguage(pro, requestedLangs);
@@ -19944,22 +20031,43 @@ function computeProSearchScore(pro: any, searchStr: string): number {
         exactMatch = false;
       }
 
-      // If exactMatch is true and no summaryMsg was provided by the API, provide a clean natural English fallback
       if (!summaryMsg && rawResults.length > 0 && exactMatch) {
         summaryMsg = `Here are the top recommended professionals matched to your request.`;
       }
 
+      const nowIso = new Date().toISOString();
+      const updatedTurns: JaneChatTurn[] = [
+        ...priorHistory,
+        { role: 'user', text: trimmed, timestamp: nowIso },
+        ...(summaryMsg ? [{ role: 'jane' as const, text: summaryMsg, timestamp: nowIso }] : []),
+      ];
+
       setAiResults(resultsDict);
       setAiExactMatch(exactMatch);
       setAiSummaryMessage(summaryMsg);
+      setJaneSessionId(activeSessionId);
+      setJaneTurns(updatedTurns);
+      setJaneFollowUpQuestion(nextFollowUp);
+      setJaneSuggestedReplies(nextSuggestions);
 
-      // Save user search in Supabase (Jane professional search)
-      searchService.saveSearch(
-        trimmed,
-        'jane_pro',
-        rawResults.length,
-        currentUser?.id
-      ).catch(err => console.warn("Failed to background-log Jane pro search:", err));
+      // Persist discussion session for Admin Jane Learning loop
+      janeLearningService.saveDiscussion({
+        session_id: activeSessionId,
+        user_id: currentUser?.id || null,
+        initial_query: rootQuery,
+        turns: updatedTurns,
+        results_count: rawResults.length,
+      }).catch(() => {});
+
+      // Save user search in Supabase analytics (initial query only)
+      if (!isRefinement) {
+        searchService.saveSearch(
+          trimmed,
+          'jane_pro',
+          rawResults.length,
+          currentUser?.id
+        ).catch(err => console.warn("Failed to background-log Jane pro search:", err));
+      }
     } catch (err: any) {
       clearTimeout(hardTimeoutId);
       if (searchTimeoutRef.current) {
@@ -19969,17 +20077,16 @@ function computeProSearchScore(pro: any, searchStr: string): number {
       setIsSearchTakingLonger(false);
 
       if (err?.name === 'AbortError' || controller.signal.aborted) {
-        // If aborted by hard timeout, aiError was already set above
         return;
       }
       console.error("[Search] AI matching error:", err);
       const errMsg = err.message || "";
       const errorLower = errMsg.toLowerCase();
       if (
-        errorLower.includes("quota") || 
-        errorLower.includes("limit") || 
-        errorLower.includes("exhausted") || 
-        errorLower.includes("429") || 
+        errorLower.includes("quota") ||
+        errorLower.includes("limit") ||
+        errorLower.includes("exhausted") ||
+        errorLower.includes("429") ||
         errorLower.includes("too many requests") ||
         errorLower.includes("sollicitée") ||
         errorLower.includes("busy") ||
@@ -19989,17 +20096,58 @@ function computeProSearchScore(pro: any, searchStr: string): number {
       } else {
         setAiError("Jane search appears to be blocked or is temporarily unavailable. You can switch to search by category or try again later.");
       }
-      // Fallback: clear AI results
-      setAiResults(null);
-      setAiExactMatch(true);
-      setAiSummaryMessage(null);
+      if (!isRefinement) {
+        setAiResults(null);
+        setAiExactMatch(true);
+        setAiSummaryMessage(null);
+      }
     } finally {
       if (!controller.signal.aborted) {
         setAiLoading(false);
         setIsSearching(false);
+        setIsRefiningWithJane(false);
         setIsSearchTakingLonger(false);
       }
     }
+  };
+
+  const handleJaneRefine = (refinementText: string) => {
+    const cleaned = (refinementText || '').trim();
+    if (!cleaned) return;
+    handleSearchSubmit({ __isRefinement: true, text: cleaned });
+  };
+
+  const handleJaneFeedback = (value: 'helpful' | 'not_helpful') => {
+    setJaneFeedback(value);
+    if (janeSessionId) {
+      janeLearningService.recordFeedback(janeSessionId, value).catch(() => {});
+    }
+  };
+
+  const handleClearJaneSearch = () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    if (typingTimeoutRef.current) {
+      clearTimeout(typingTimeoutRef.current);
+      typingTimeoutRef.current = null;
+    }
+    setIsTyping(false);
+    setSearch('');
+    setAiResults(null);
+    setAiQuery('');
+    setDeferredSearch('');
+    setAiSummaryMessage(null);
+    setSearchProgress(0);
+    setAiExactMatch(true);
+    setAiError(null);
+    setJaneSessionId(null);
+    setJaneTurns([]);
+    setJaneFollowUpQuestion('');
+    setJaneSuggestedReplies([]);
+    setJaneFeedback(null);
+    setIsRefiningWithJane(false);
   };
 
   useEffect(() => {
@@ -20832,127 +20980,62 @@ function computeProSearchScore(pro: any, searchStr: string): number {
       <div className="pt-2" id="results-section">
         <div className="space-y-6">
 
-          {/* Active Search message banner (Placed AFTER map - Clean & Seamless Light Theme) */}
+          {/* Active Search / Jane Conversational Refinement Strip */}
           {(aiQuery || (typeof deferredSearch === 'string' && deferredSearch.trim() !== '')) && !aiLoading && (
-            <motion.div 
-              id="ai-search-banner"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.25, ease: "easeOut" }}
-              className={`scroll-mt-28 p-4 md:p-5 rounded-2xl border transition-all shadow-xs ${
-                filteredPros.length === 0
-                  ? "bg-amber-50/70 border-amber-200/80 text-amber-950"
-                  : "bg-blue-50/60 border-blue-100 text-slate-900"
-              }`}
-            >
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div className="flex items-start gap-3.5">
-                  <div className={`p-2.5 rounded-xl shrink-0 border ${
-                    filteredPros.length === 0
-                      ? "bg-amber-100/80 border-amber-200 text-amber-800"
-                      : "bg-blue-100/80 border-blue-200 text-brand-blue"
-                  }`}>
-                    <Sparkles className="w-5 h-5" />
-                  </div>
-
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border ${
-                        filteredPros.length === 0
-                          ? "bg-amber-100 text-amber-900 border-amber-200"
-                          : "bg-blue-100 text-blue-900 border-blue-200"
-                      }`}>
-                        {aiResults ? (!hasStrongAiMatches || !aiExactMatch ? "Jane's Tips" : "Jane's Search") : (filteredPros.length === 0 ? "Search Tips" : "Verified Search")}
-                      </span>
-                      <span className="text-xs font-medium text-slate-500">
-                        "{aiQuery || deferredSearch}"
+            aiResults ? (
+              <JaneRefinementChat
+                initialQuery={aiQuery || deferredSearch}
+                summaryMessage={aiSummaryMessage}
+                followUpQuestion={janeFollowUpQuestion}
+                suggestedReplies={janeSuggestedReplies}
+                turns={janeTurns}
+                resultsCount={filteredPros.length}
+                exactMatch={aiExactMatch}
+                hasStrongMatches={hasStrongAiMatches}
+                isRefining={isRefiningWithJane}
+                feedback={janeFeedback}
+                onRefine={handleJaneRefine}
+                onResetToInitial={aiQuery ? () => handleSearchSubmit(aiQuery) : undefined}
+                onClear={handleClearJaneSearch}
+                onFeedback={handleJaneFeedback}
+              />
+            ) : (
+              <motion.div
+                id="ai-search-banner"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.2, ease: "easeOut" }}
+                className={`scroll-mt-28 p-4 sm:p-5 rounded-2xl border bg-white transition-colors ${
+                  filteredPros.length === 0 ? "border-amber-200/90" : "border-slate-200/90"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+                      <span className="font-semibold text-slate-900">Directory Search</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="tabular-nums font-medium text-slate-700">
+                        {filteredPros.length} {filteredPros.length === 1 ? 'match' : 'matches'}
                       </span>
                     </div>
-
-                    {aiResults ? (
-                      !hasStrongAiMatches || !aiExactMatch ? (
-                        <p className="text-xs sm:text-sm font-medium leading-relaxed text-amber-950">
-                          {aiSummaryMessage ? (
-                            filteredPros.length === 0 
-                              ? aiSummaryMessage.replace(/Jane found some alternative options, but they may not meet all your criteria\./gi, '').trim()
-                              : aiSummaryMessage
-                          ) : (
-                            <>
-                              We couldn't find an exact match for "<strong>{aiQuery || deferredSearch}</strong>" in our directory.
-                              {filteredPros.length > 0 && " Jane found some alternative options, but they may not meet all your criteria."}
-                            </>
-                          )}
-                        </p>
-                      ) : (
-                        <div className="space-y-1.5">
-                          {aiSummaryMessage ? (
-                            <p className="text-xs sm:text-sm font-semibold leading-relaxed text-slate-800">
-                              {aiSummaryMessage}
-                            </p>
-                          ) : (
-                            <p className="text-xs sm:text-sm font-medium leading-relaxed text-slate-700">
-                              Jane found <strong>{filteredPros.length}</strong> {filteredPros.length === 1 ? 'match' : 'matches'} for "<strong>{aiQuery || deferredSearch}</strong>" sorted by relevance:
-                            </p>
-                          )}
-                          {aiSummaryMessage && (
-                            <p className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
-                              <span>{filteredPros.length} {filteredPros.length === 1 ? 'match' : 'matches'}</span>
-                              <span>•</span>
-                              <span>Sorted by relevance</span>
-                            </p>
-                          )}
-                        </div>
-                      )
-                    ) : (
-                      <div className="space-y-1">
-                        <p className="text-xs sm:text-sm font-semibold leading-relaxed text-slate-800">
-                          {filteredPros.length === 0 ? (
-                            `We couldn't find any professionals matching "${aiQuery || deferredSearch}". Try broader terms or change the category filter.`
-                          ) : (
-                            `Found ${filteredPros.length} ${filteredPros.length === 1 ? 'verified professional' : 'verified professionals'} matching "${aiQuery || deferredSearch}":`
-                          )}
-                        </p>
-                        {filteredPros.length > 0 && (
-                          <p className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
-                            <span>{filteredPros.length} {filteredPros.length === 1 ? 'match' : 'matches'}</span>
-                            <span>•</span>
-                            <span>Sorted by community relevance</span>
-                          </p>
-                        )}
-                      </div>
-                    )}
+                    <p className="text-sm font-medium leading-relaxed text-slate-800">
+                      {filteredPros.length === 0
+                        ? `We couldn't find any professionals matching "${aiQuery || deferredSearch}". Try broader terms or switch to Jane AI.`
+                        : `Found ${filteredPros.length} ${filteredPros.length === 1 ? 'verified professional' : 'verified professionals'} matching "${aiQuery || deferredSearch}".`}
+                    </p>
                   </div>
-                </div>
 
-                <div className="flex items-center shrink-0 self-start md:self-center pt-1 md:pt-0">
                   <button
-                    onClick={() => {
-                      if (abortControllerRef.current) {
-                        abortControllerRef.current.abort();
-                        abortControllerRef.current = null;
-                      }
-                      if (typingTimeoutRef.current) {
-                        clearTimeout(typingTimeoutRef.current);
-                        typingTimeoutRef.current = null;
-                      }
-                      setIsTyping(false);
-                      setSearch('');
-                      setAiResults(null);
-                      setAiQuery('');
-                      setDeferredSearch('');
-                      setAiSummaryMessage(null);
-                      setSearchProgress(0);
-                      setAiExactMatch(true);
-                      setAiError(null);
-                    }}
-                    className="px-3.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 active:scale-95 text-xs font-semibold text-slate-700 border border-slate-200 shadow-2xs transition-all cursor-pointer flex items-center gap-1.5"
+                    type="button"
+                    onClick={handleClearJaneSearch}
+                    className="min-h-[36px] px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-600 hover:text-slate-900 border border-slate-200/80 transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                   >
                     <X className="w-3.5 h-3.5 text-slate-400" />
                     <span>Clear</span>
                   </button>
                 </div>
-              </div>
-            </motion.div>
+              </motion.div>
+            )
           )}
 
           {/* List View below the map */}
@@ -20971,7 +21054,11 @@ function computeProSearchScore(pro: any, searchStr: string): number {
                       index={index}
                       isExpanded={isExpanded}
                       onToggleExpand={() => {
+                        const willExpand = String(expandedProId) !== String(pro.id);
                         setExpandedProId((prev) => (String(prev) === String(pro.id) ? null : String(pro.id)));
+                        if (willExpand && janeSessionId && aiResults) {
+                          janeLearningService.recordClickedPro(janeSessionId, pro.id, pro.name).catch(() => {});
+                        }
                       }}
                       currentUser={currentUser}
                       userProfile={userProfile}

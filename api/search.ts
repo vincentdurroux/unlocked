@@ -111,7 +111,12 @@ function setCachedResult(key: string, data: any) {
   searchCache.set(key, { data, timestamp: Date.now() });
 }
 
-export async function processSearch(query: string, professionals: any[]) {
+export async function processSearch(
+  query: string,
+  professionals: any[],
+  conversationHistory: { role: "user" | "jane"; text: string }[] = [],
+  learningRules: any[] = []
+) {
   const apiKey = process.env.GEMINI_API_KEY;
 
   if (!apiKey) {
@@ -120,12 +125,32 @@ export async function processSearch(query: string, professionals: any[]) {
     throw missingErr;
   }
 
-  if (!query || !query.trim() || !professionals || !Array.isArray(professionals)) {
-    return { exactMatchFound: false, summaryMessage: null, results: [] };
+  const trimmedQuery = typeof query === "string" ? query.trim().slice(0, 400) : "";
+  if (!trimmedQuery || !professionals || !Array.isArray(professionals)) {
+    return { exactMatchFound: false, summaryMessage: null, followUpQuestion: "", suggestedReplies: [], results: [] };
   }
 
-  const cleanKey = query.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const cacheKey = `v7_fl31_${cleanKey}__${professionals.length}`;
+  const safeHistory = Array.isArray(conversationHistory)
+    ? conversationHistory
+        .filter((t) => t && (t.role === "user" || t.role === "jane") && typeof t.text === "string" && t.text.trim())
+        .slice(-8)
+        .map((t) => ({ role: t.role, text: t.text.replace(/[\r\n]+/g, " ").trim().slice(0, 280) }))
+    : [];
+
+  const activeRules = Array.isArray(learningRules)
+    ? learningRules
+        .filter((r) => r && r.active !== false && typeof r.trigger === "string" && r.trigger.trim())
+        .slice(0, 25)
+    : [];
+
+  const fullUserConversation = [
+    ...safeHistory.filter((t) => t.role === "user").map((t) => t.text),
+    trimmedQuery,
+  ].join(" ");
+
+  const cleanKey = fullUserConversation.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const rulesSig = activeRules.map((r: any) => String(r.id || r.trigger || "").slice(0, 18)).join(",");
+  const cacheKey = `v8_chat_${cleanKey}__${professionals.length}__${rulesSig.slice(0, 60)}`;
   const cached = getCachedResult(cacheKey);
   if (cached) {
     return cached;
@@ -140,10 +165,7 @@ export async function processSearch(query: string, professionals: any[]) {
     },
   });
 
-  // Encode ALL professionals (up to 300) into an ultra-compact pipe-delimited table
-  // (~65% fewer input tokens than JSON, so Jane sees the full directory without dropping pros at 35)
-  // Note: Reviews/ratings are deliberately excluded so they NEVER influence the Jane match score
-  const cleanCell = (val: any, maxLen = 120) =>
+  const cleanCell = (val: any, maxLen = 190) =>
     String(val ?? '')
       .replace(/[|\r\n]+/g, ' ')
       .replace(/\s{2,}/g, ' ')
@@ -155,39 +177,42 @@ export async function processSearch(query: string, professionals: any[]) {
       ? p.categories.join(', ')
       : (p.category || p.profession || '');
     const langs = Array.isArray(p.languages) ? p.languages.join(', ') : '';
+    const quals = Array.isArray(p.top_qualities) ? p.top_qualities.slice(0, 3).join(', ') : '';
     return [
       cleanCell(p.id, 40),
-      cleanCell(p.name, 60),
-      cleanCell(p.company_name, 50),
-      cleanCell(cats, 60),
-      cleanCell(langs, 50),
-      cleanCell(p.location, 45),
+      cleanCell(p.name, 55),
+      cleanCell(p.company_name, 45),
+      cleanCell(cats, 55),
+      cleanCell(langs, 45),
+      cleanCell(p.location, 40),
       p.is_recommended === false ? '0' : '1',
-      cleanCell(p.bio || p.description, 120)
+      cleanCell(quals, 65),
+      cleanCell(p.bio || p.description, 190)
     ].join('|');
   }).join('\n');
 
-  const sysInstruction = `You are Jane, the AI matching assistant for "MyCityUnlocked", a local professionals directory in Valencia, Spain.
-Match ALL relevant professionals from the pipe-delimited directory (ID|Name|Company|Category|Languages|Location|Rec|Bio) to the user's request.
+  const rulesBlock = activeRules.length > 0
+    ? `\n\nADMIN LEARNED RULES:\n${activeRules.map((r: any, idx: number) => `${idx + 1}. When user asks about "${cleanCell(r.trigger, 120)}": ${cleanCell(r.instruction, 220)}`).join('\n')}`
+    : '';
+
+  const userTurnCount = safeHistory.filter((t) => t.role === "user").length + 1;
+  const isRefinementTurn = safeHistory.length > 0;
+
+  const sysInstruction = `You are Jane, the AI matching & conversational refinement assistant for "MyCityUnlocked", a local professionals directory in Valencia, Spain.
+Match ALL relevant professionals from the pipe-delimited directory (ID|Name|Company|Category|Languages|Location|Rec|Qualities|Bio) to the user's FULL conversation.
 
 RULES:
-1. NO REVIEW BIAS: Score purely on objective specialty, symptom/need fit, location, and language. Never favor older listings over new ones.
-2. SYMPTOMS & MULTI-DISCIPLINE MATCHING:
-   - Back/neck/muscle/joint pain ("mal de dos", "back pain", "sciatica", "hernia"): match ALL relevant disciplines in the list (Physiotherapists/Kiné/Fisio, Osteopaths, Chiropractors, Doctors/GP/Sports Medicine, Therapeutic Massage/Acupuncture) as strong matches (75-95).
-   - Stress/anxiety/burnout/mental health: match Psychologists, Therapists, Counselors, Life Coaches.
-   - Home leaks/repairs/renovation ("fuite d'eau", "water leak", "bathroom"): match Plumbers/Fontaneros, Handymen/Manitas, Electricians, Contractors (never wellness/lymphatic drainage).
-   - Relocation/moving ("déménagement", "moving"): match Movers, Real Estate Agents, Relocation/Gestors, Handymen.
-   - Legal/tax/business/visa ("autonomo", "NIE", "taxes"): match Lawyers/Abogados/Avocats, Gestors, Tax Advisors, Accountants.
-   - Dental/teeth: match Dentists, Orthodontists, Oral Surgeons.
-3. MULTILINGUAL SYNONYMS (EN/FR/ES/CA): Recognize all translations (e.g. coiffeur/peluquero/hairdresser/barber; médecin/médico/doctor/GP; plombier/fontanero/plumber; agent immobilier/inmobiliaria/realtor; kiné/fisioterapeuta/physiotherapist; avocat/abogado/lawyer).
-4. LOCATION: "Valencia" matches Valencia city and metro towns (Ruzafa, Carmen, Campanar, Alboraya, Paterna, Torrent, La Eliana, Bétera, etc.).
-5. SPOKEN LANGUAGE (HIGHEST PRIORITY): If a spoken language is requested ("qui parle français", "French speaking", "habla español", etc.) and matching pros speak it, ONLY return those speakers (score 75-100) and omit non-speakers. If none speak it, return closest trade matches with lower scores and mention it in summaryMessage.
-6. COMPREHENSIVE SCORING: Return ALL matching pros (both Rec=1 community-recommended at 85-95 and Rec=0 Google-sourced at 70-80; adjacent alternatives 20-50). Omit unrelated pros (do NOT output score 0 entries).
-7. ENGLISH & CONCISE OUTPUT: ALWAYS write "summaryMessage" (1-2 friendly first-person English sentences, max 25 words) and each "reasonUrlExcerpt" (1 concise English sentence, max 16 words) in ENGLISH regardless of query language. Set exactMatchFound=true if any result has score >= 40.`;
+1. NO REVIEW BIAS: Score purely on objective specialty, symptom/need fit, location, qualities, and language.
+2. CONVERSATION MEMORY: Combine ALL prior user requirements with the latest refinement turn.
+3. MULTILINGUAL SYNONYMS (EN/FR/ES/CA): Recognize all translations across English, French, Spanish, and Catalan.
+4. SPOKEN LANGUAGE (HIGHEST PRIORITY): If a spoken language is requested anywhere in the conversation and matching pros speak it, ONLY return those speakers (score 75-100).
+5. COMPREHENSIVE SCORING: Return ALL matching pros (Rec=1 at 85-95, Rec=0 at 70-80, adjacent 20-50). Omit score 0 entries.
+6. CONVERSATIONAL FOLLOW-UP: Provide 1 short clarifying English question ("followUpQuestion", max 16 words) and 2-4 short clickable "suggestedReplies" (2-4 words each) ONLY when narrowing down would help and turn < 4. Never re-ask already specified criteria.
+7. ENGLISH & CONCISE OUTPUT: Always write "summaryMessage" (max 24 words) and each "reasonUrlExcerpt" (max 15 words) in English. Set exactMatchFound=true if any result has score >= 40.${rulesBlock}`;
 
-  // Primary: gemini-3.1-flash-lite (ThinkingLevel.MINIMAL) for fastest latency & highest quota
-  // Fallback: gemini-4-hydrogen (ThinkingLevel.LOW) ONLY when Flash Lite hits a transient 503/429 spike
-  const models = ["gemini-3.1-flash-lite", "gemini-4-hydrogen"];
+  const models = isRefinementTurn
+    ? ["gemini-4-hydrogen", "gemini-3.1-flash-lite"]
+    : ["gemini-3.1-flash-lite", "gemini-4-hydrogen"];
   let lastError: any = null;
   let responseText = "";
 
@@ -197,6 +222,10 @@ RULES:
     const msg = String(err?.message || "").toLowerCase();
     return msg.includes("503") || msg.includes("unavailable") || msg.includes("high demand");
   };
+
+  const historyText = safeHistory.length > 0
+    ? `CONVERSATION HISTORY:\n${safeHistory.map((t) => `${t.role === "user" ? "User" : "Jane"}: ${t.text}`).join("\n")}\n\nLATEST USER REFINEMENT: "${trimmedQuery}"`
+    : `Query: "${trimmedQuery}"`;
 
   const callWithTimeout = async (modelName: string, timeoutMs: number) => {
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -212,7 +241,7 @@ RULES:
       return await Promise.race([
         ai.models.generateContent({
           model: modelName,
-          contents: `Query: "${query}"\n\nID|Name|Company|Category|Languages|Location|Rec|Bio\n${directoryRows}`,
+          contents: `${historyText}\n\nID|Name|Company|Category|Languages|Location|Rec|Qualities|Bio\n${directoryRows}`,
           config: {
             systemInstruction: sysInstruction,
             responseMimeType: "application/json",
@@ -220,22 +249,24 @@ RULES:
             responseSchema: {
               type: Type.OBJECT,
               properties: {
-                exactMatchFound: { type: Type.BOOLEAN, description: "True if at least one direct match (score >= 40) is found." },
-                summaryMessage: { type: Type.STRING, description: "Short, friendly 1-2 sentence explanation (max 25 words) in English from Jane." },
+                exactMatchFound: { type: Type.BOOLEAN },
+                summaryMessage: { type: Type.STRING },
+                followUpQuestion: { type: Type.STRING },
+                suggestedReplies: { type: Type.ARRAY, items: { type: Type.STRING } },
                 results: {
                   type: Type.ARRAY,
                   items: {
                     type: Type.OBJECT,
                     properties: {
-                      id: { type: Type.STRING, description: "The professional's ID as a string" },
-                      score: { type: Type.INTEGER, description: "Relevancy match score from 1 to 100" },
-                      reasonUrlExcerpt: { type: Type.STRING, description: "Concise 1-sentence match explanation in English (max 16 words)" }
+                      id: { type: Type.STRING },
+                      score: { type: Type.INTEGER },
+                      reasonUrlExcerpt: { type: Type.STRING }
                     },
                     required: ["id", "score", "reasonUrlExcerpt"]
                   }
                 }
               },
-              required: ["exactMatchFound", "summaryMessage", "results"]
+              required: ["exactMatchFound", "summaryMessage", "followUpQuestion", "suggestedReplies", "results"]
             }
           }
         }),
@@ -262,12 +293,8 @@ RULES:
         lastError = err;
         if (attempt < maxTries && isTransient503(err)) {
           const backoffMs = i === 0 ? 800 : 1200;
-          console.warn(`[api/search] ${modelName} hit transient 503, retrying once in ${backoffMs}ms...`);
           await new Promise((resolve) => setTimeout(resolve, backoffMs));
           continue;
-        }
-        if (models[i + 1]) {
-          console.warn(`[api/search] ${modelName} failed (${err?.status || err?.message}), falling back to ${models[i + 1]}...`);
         }
         break;
       }
@@ -290,23 +317,17 @@ RULES:
     }
   }
 
-  let results: any[] = [];
-  let exactMatchFound = true;
-  let summaryMessage: string | null = null;
+  let results: any[] = Array.isArray(parsedData?.results) ? parsedData.results : [];
+  let exactMatchFound = typeof parsedData?.exactMatchFound === "boolean" ? parsedData.exactMatchFound : true;
+  let summaryMessage: string | null = parsedData?.summaryMessage || null;
+  let followUpQuestion: string = typeof parsedData?.followUpQuestion === "string" ? parsedData.followUpQuestion.trim().slice(0, 140) : "";
+  let suggestedReplies: string[] = Array.isArray(parsedData?.suggestedReplies)
+    ? parsedData.suggestedReplies.filter((s: any) => typeof s === "string" && s.trim()).map((s: string) => s.trim().slice(0, 42)).slice(0, 4)
+    : [];
 
-  if (Array.isArray(parsedData)) {
-    results = parsedData;
-  } else if (parsedData && typeof parsedData === "object") {
-    results = Array.isArray(parsedData.results) ? parsedData.results : [];
-    exactMatchFound = typeof parsedData.exactMatchFound === "boolean" ? parsedData.exactMatchFound : true;
-    summaryMessage = parsedData.summaryMessage || null;
-  }
-
-  // Drop zero-score noise if any slipped through
   results = results.filter((r: any) => r && r.id != null && (Number(r.score) || 0) > 0);
 
-  // Spoken language post-filtering and prioritization
-  const requestedLangs = detectRequestedLanguages(query);
+  const requestedLangs = detectRequestedLanguages(fullUserConversation);
   if (requestedLangs.length > 0) {
     const proLookup: Record<string, any> = {};
     professionals.forEach((p: any) => {
@@ -325,40 +346,27 @@ RULES:
           const pro = proLookup[String(r.id)];
           return pro && proSpeaksAnyLanguage(pro, requestedLangs);
         })
-        .map((r: any) => ({
-          ...r,
-          score: Math.max(r.score || 0, 75)
-        }));
-
-      results.sort((a: any, b: any) => {
-        const proA = proLookup[String(a.id)];
-        const proB = proLookup[String(b.id)];
-        const recA = proA?.is_recommended !== false;
-        const recB = proB?.is_recommended !== false;
-        if (recA !== recB) return recA ? -1 : 1;
-        return (b.score || 0) - (a.score || 0);
-      });
-
+        .map((r: any) => ({ ...r, score: Math.max(r.score || 0, 75) }));
       exactMatchFound = true;
-      if (!summaryMessage) {
-        summaryMessage = `Here are the recommended professionals who speak ${requestedLangs.join(', ')}.`;
-      }
     }
   }
 
-  const hasStrongMatch = results.some((r: any) => (r.score || 0) >= 40);
-  if (!hasStrongMatch) {
+  if (!results.some((r: any) => (r.score || 0) >= 40)) {
     exactMatchFound = false;
   }
 
-  const outputPayload = { exactMatchFound, summaryMessage, results };
+  if (results.length <= 2 || userTurnCount >= 4) {
+    followUpQuestion = "";
+    suggestedReplies = [];
+  }
+
+  const outputPayload = { exactMatchFound, summaryMessage, followUpQuestion, suggestedReplies, results };
   setCachedResult(cacheKey, outputPayload);
   return outputPayload;
 }
 
 // Vercel Serverless Function handler
 export default async function handler(req: any, res: any) {
-  // Handle CORS
   if (req.method === "OPTIONS") {
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
@@ -379,10 +387,10 @@ export default async function handler(req: any, res: any) {
     }
   }
 
-  const { query, professionals } = body || {};
+  const { query, professionals, conversationHistory, learningRules } = body || {};
 
   try {
-    const result = await processSearch(query, professionals);
+    const result = await processSearch(query, professionals, conversationHistory, learningRules);
     return res.status(200).json(result);
   } catch (error: any) {
     console.error("[api/search] Jane Gemini AI matching error:", error?.message || error);
