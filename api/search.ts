@@ -150,7 +150,7 @@ export async function processSearch(
 
   const cleanKey = fullUserConversation.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   const rulesSig = activeRules.map((r: any) => String(r.id || r.trigger || "").slice(0, 18)).join(",");
-  const cacheKey = `v8_chat_${cleanKey}__${professionals.length}__${rulesSig.slice(0, 60)}`;
+  const cacheKey = `v9_ml_chat_${cleanKey}__${professionals.length}__${rulesSig.slice(0, 60)}`;
   const cached = getCachedResult(cacheKey);
   if (cached) {
     return cached;
@@ -207,8 +207,8 @@ RULES:
 3. MULTILINGUAL SYNONYMS (EN/FR/ES/CA): Recognize all translations across English, French, Spanish, and Catalan.
 4. SPOKEN LANGUAGE (HIGHEST PRIORITY): If a spoken language is requested anywhere in the conversation and matching pros speak it, ONLY return those speakers (score 75-100).
 5. COMPREHENSIVE SCORING: Return ALL matching pros (Rec=1 at 85-95, Rec=0 at 70-80, adjacent 20-50). Omit score 0 entries.
-6. CONVERSATIONAL FOLLOW-UP: Provide 1 short clarifying English question ("followUpQuestion", max 16 words) and 2-4 short clickable "suggestedReplies" (2-4 words each) ONLY when narrowing down would help and turn < 4. Never re-ask already specified criteria.
-7. ENGLISH & CONCISE OUTPUT: Always write "summaryMessage" (max 24 words) and each "reasonUrlExcerpt" (max 15 words) in English. Set exactMatchFound=true if any result has score >= 40.${rulesBlock}`;
+6. CONVERSATIONAL FOLLOW-UP: Provide 1 short clarifying question ("followUpQuestion", max 16 words) and 2-4 short clickable "suggestedReplies" (2-4 words each) in the EXACT SAME LANGUAGE as the user's conversation ONLY when narrowing down would help and turn < 4. Never re-ask already specified criteria.
+7. MULTILINGUAL LANGUAGE MIRRORING & CONCISE OUTPUT: Detect the language of the user's conversation (French, Spanish, English, German, Italian, Portuguese, Dutch, etc.) and ALWAYS write "summaryMessage" (max 24 words), "followUpQuestion", "suggestedReplies", and each "reasonUrlExcerpt" (max 15 words) in that EXACT SAME USER LANGUAGE (defaulting to English only if completely language-neutral). Set exactMatchFound=true if any result has score >= 40.${rulesBlock}`;
 
   const models = isRefinementTurn
     ? ["gemini-4-hydrogen", "gemini-3.1-flash-lite"]

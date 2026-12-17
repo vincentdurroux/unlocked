@@ -450,12 +450,28 @@ async function startServer() {
       const rulesFingerprint = activeRules.map((r) => `${r.id}:${r.trigger.slice(0, 20)}`).join(",");
 
       // Versioned cache key including directory size, conversation context, and active learning rules
-      const cacheKey = `v11_chat_${convNormalized}__${professionals.length}__${rulesFingerprint.length}_${rulesFingerprint.slice(0, 80)}`;
+      const cacheKey = `v12_ml_chat_${convNormalized}__${professionals.length}__${rulesFingerprint.length}_${rulesFingerprint.slice(0, 80)}`;
       const cached = getCachedSearch(cacheKey);
       if (cached) {
         console.log(`[ai] Returning cached Jane search result for: "${qLower}"`);
         return res.json(cached);
       }
+
+      // Lightweight language hint strictly for server-side deterministic fallbacks (LLM itself mirrors ANY language)
+      const detectUserLangHint = (text: string): "fr" | "es" | "en" => {
+        const t = String(text || "").toLowerCase();
+        if (/\b(je|j'ai|cherche|besoin|avec|pour|dans|près|pres|parle|parlant|français|francais|médecin|medecin|kiné|kine|plombier|avocat|coiffeur|dentiste|ostéopathe|osteopathe|déménagement|demenagement|fuite|dos|enfants|urgent|quartier|bon|meilleur|recommand)\b|[éèêëàâùûîïôçœ]/i.test(t)) {
+          if (/\b(busco|necesito|quiero|para|con|cerca|habla|español|espanol|fontanero|abogado|peluquero|médico|fisioterapeuta|niños|barrio|buen|mejor|recomend)\b|[ñ¿¡]/i.test(t)) {
+            return "es";
+          }
+          return "fr";
+        }
+        if (/\b(busco|necesito|quiero|para|con|cerca|habla|español|espanol|fontanero|abogado|peluquero|fisioterapeuta|niños|barrio|urgente|dolor|espalda)\b|[ñ¿¡]/i.test(t)) {
+          return "es";
+        }
+        return "en";
+      };
+      const userLangHint = detectUserLangHint(fullUserConversation);
 
       const cleanCell = (val: any, maxLen = 190) =>
         String(val ?? "")
@@ -641,11 +657,16 @@ RULES:
 4. MULTILINGUAL SYNONYMS (EN/FR/ES/CA): Recognize all translations (coiffeur/peluquero/hairdresser; médecin/médico/doctor; plombier/fontanero/plumber; serrurier/cerrajero/locksmith; avocat/abogado/lawyer; kiné/fisioterapeuta/physiotherapist; jardin/jardinier/paysagiste/jardinero/gardener/landscaper; piscine/piscina/pool; clim/aire acondicionado/HVAC; bricoleur/manitas/handyman).
 5. SPECIFIC NEIGHBORHOODS: If the conversation mentions a specific neighborhood/town (e.g. "Ruzafa", "Carmen", "Paterna", "Alboraya"), put it in "requestedNeighborhoods" (do NOT include generic "Valencia" or "Spain").
 6. CONVERSATIONAL FOLLOW-UP ("followUpQuestion" & "suggestedReplies"):
-   - Ask 1 crisp, friendly follow-up question in English (max 16 words) ONLY when narrowing down would genuinely help (e.g. multiple sub-specialties, spoken language not yet specified, neighborhood preference, adult vs child, urgent/home visit).
-   - Provide 2 to 4 short clickable "suggestedReplies" (2-4 words each, in English) grounded in real options available in the directory (e.g. languages like "French speaking", "English speaking", sub-specialties, or neighborhoods like "In Ruzafa").
+   - Ask 1 crisp, friendly follow-up question (max 16 words) in the EXACT SAME LANGUAGE as the user's conversation ONLY when narrowing down would genuinely help (e.g. multiple sub-specialties, spoken language not yet specified, neighborhood preference, adult vs child, urgent/home visit).
+   - Provide 2 to 4 short clickable "suggestedReplies" (2-4 words each) in that SAME user language, grounded in real options available in the directory (e.g., if user wrote in French: "Parle français", "Parle anglais", "À Ruzafa"; if in Spanish: "Habla español", "Habla inglés", "En Ruzafa"; if in English: "French speaking", "English speaking", "In Ruzafa").
    - Never re-ask a constraint the user ALREADY specified in the conversation!
    - If the search is already ultra-specific (direct pro name match, or turn >= 3, or 0 results with no obvious clarification), set "followUpQuestion" to "" and "suggestedReplies" to [].
-7. ENGLISH & CONCISE OUTPUT: Always write "summaryMessage" (1-2 friendly English sentences, max 24 words) and each "reason" (max 13 words, English). Set exactMatchFound=true only if at least one category or pro matches with score >= 40.${learningRulesSection}`;
+7. MULTILINGUAL LANGUAGE MIRRORING & CONCISE OUTPUT:
+   - Detect the language of the user's conversation (French, Spanish, English, German, Italian, Portuguese, Dutch, etc.).
+   - ALWAYS write "summaryMessage" (1-2 friendly sentences, max 24 words), "followUpQuestion", "suggestedReplies", and every "reason" (max 13 words) in that EXACT SAME USER LANGUAGE!
+   - On follow-up turns, keep the language established by the user across the conversation (even if the latest reply is just a neighborhood name like "Ruzafa"). Default to English ONLY if the query is completely language-neutral (e.g. a single proper name).
+   - Keep "matchedCategories[].category" as the EXACT category string from AVAILABLE CATEGORIES without translating the category key itself.
+   - Set exactMatchFound=true only if at least one category or pro matches with score >= 40.${learningRulesSection}`;
 
       const existingInFlight = inFlightAiSearches.get(cacheKey);
       if (existingInFlight) {
@@ -689,21 +710,21 @@ RULES:
               type: Type.OBJECT,
               properties: {
                 exactMatchFound: { type: Type.BOOLEAN, description: "True if at least one direct match (score >= 40) exists in directory." },
-                summaryMessage: { type: Type.STRING, description: "Short, friendly 1-2 sentence English explanation (max 24 words) from Jane." },
-                followUpQuestion: { type: Type.STRING, description: "1 short clarifying English question (max 16 words) to refine results, or empty string if already narrow." },
+                summaryMessage: { type: Type.STRING, description: "Short, friendly 1-2 sentence explanation (max 24 words) from Jane in the EXACT same language as the user's conversation." },
+                followUpQuestion: { type: Type.STRING, description: "1 short clarifying question (max 16 words) in the user's language to refine results, or empty string if already narrow." },
                 suggestedReplies: {
                   type: Type.ARRAY,
                   items: { type: Type.STRING },
-                  description: "0 to 4 short clickable reply options (2-4 words each) for followUpQuestion."
+                  description: "0 to 4 short clickable reply options (2-4 words each) in the user's language for followUpQuestion."
                 },
                 matchedCategories: {
                   type: Type.ARRAY,
                   items: {
                     type: Type.OBJECT,
                     properties: {
-                      category: { type: Type.STRING, description: "Exact category name from AVAILABLE CATEGORIES" },
+                      category: { type: Type.STRING, description: "Exact category name from AVAILABLE CATEGORIES (do not translate key)" },
                       score: { type: Type.INTEGER, description: "Relevancy score 1-100" },
-                      reason: { type: Type.STRING, description: "Concise English reason (max 13 words)" }
+                      reason: { type: Type.STRING, description: "Concise reason (max 13 words) in the user's language" }
                     },
                     required: ["category", "score", "reason"]
                   }
@@ -715,7 +736,7 @@ RULES:
                     properties: {
                       id: { type: Type.STRING, description: "Specific pro ID from FEATURED PROS" },
                       score: { type: Type.INTEGER, description: "Relevancy score 1-100" },
-                      reason: { type: Type.STRING, description: "Concise English reason (max 13 words)" }
+                      reason: { type: Type.STRING, description: "Concise reason (max 13 words) in the user's language" }
                     },
                     required: ["id", "score", "reason"]
                   }
@@ -864,10 +885,16 @@ RULES:
           }
         }
 
+        const defaultReason = userLangHint === "fr"
+          ? `Professionnel ${proCats[0] || "recommandé"} à Valence.`
+          : userLangHint === "es"
+            ? `Profesional de ${proCats[0] || "confianza"} en Valencia.`
+            : `Matched ${proCats[0] || "professional"} in Valencia.`;
+
         results.push({
           id: idStr,
           score: Math.round(finalScore),
-          reasonUrlExcerpt: bestReason || `Matched ${proCats[0] || "professional"} in Valencia.`
+          reasonUrlExcerpt: bestReason || defaultReason
         });
       });
 
@@ -893,7 +920,11 @@ RULES:
 
           exactMatchFound = true;
           if (!summaryMessage) {
-            summaryMessage = `Here are the recommended professionals who speak ${requestedLangs.join(", ")}.`;
+            summaryMessage = userLangHint === "fr"
+              ? `Voici les professionnels recommandés qui parlent ${requestedLangs.join(", ")}.`
+              : userLangHint === "es"
+                ? `Aquí tienes los profesionales recomendados que hablan ${requestedLangs.join(", ")}.`
+                : `Here are the recommended professionals who speak ${requestedLangs.join(", ")}.`;
           }
         }
       }
@@ -918,15 +949,25 @@ RULES:
         followUpQuestion = "";
         suggestedReplies = [];
       } else if (followUpQuestion && suggestedReplies.length === 0) {
-        // Generate grounded quick-reply options from actual matched pros' languages/areas if model forgot them
+        // Generate grounded quick-reply options in the user's language from actual matched pros
         const fallbackOptions: string[] = [];
         if (requestedLangs.length === 0) {
           const hasFrench = results.some((r) => proSpeaksAnyLanguage(proLookup[r.id], ["French"]));
           const hasEnglish = results.some((r) => proSpeaksAnyLanguage(proLookup[r.id], ["English"]));
           const hasSpanish = results.some((r) => proSpeaksAnyLanguage(proLookup[r.id], ["Spanish"]));
-          if (hasFrench) fallbackOptions.push("French speaking");
-          if (hasEnglish) fallbackOptions.push("English speaking");
-          if (hasSpanish && fallbackOptions.length < 3) fallbackOptions.push("Spanish speaking");
+          if (userLangHint === "fr") {
+            if (hasFrench) fallbackOptions.push("Parle français");
+            if (hasEnglish) fallbackOptions.push("Parle anglais");
+            if (hasSpanish && fallbackOptions.length < 3) fallbackOptions.push("Parle espagnol");
+          } else if (userLangHint === "es") {
+            if (hasSpanish) fallbackOptions.push("Habla español");
+            if (hasEnglish) fallbackOptions.push("Habla inglés");
+            if (hasFrench && fallbackOptions.length < 3) fallbackOptions.push("Habla francés");
+          } else {
+            if (hasFrench) fallbackOptions.push("French speaking");
+            if (hasEnglish) fallbackOptions.push("English speaking");
+            if (hasSpanish && fallbackOptions.length < 3) fallbackOptions.push("Spanish speaking");
+          }
         }
         suggestedReplies = fallbackOptions.slice(0, 3);
       }
@@ -1074,10 +1115,11 @@ CRITICAL REASONING & EVALUATION CRITERIA:
    - RELATED / PARTIAL MATCH (45 - 74): Event matches the topic/vibe well, but occurs on a different date or serves as a strong alternative.
    - UNRELATED (0 - 30): Event does not fit what the user is asking for.
 
-4. OUTPUT REQUIREMENTS:
-   - Both "summaryMessage" and "reason" MUST ALWAYS be written in English.
-   - summaryMessage: A warm, intelligent, 1-2 sentence response from Jane in ENGLISH explaining what she selected (or if no exact match, offering close alternatives).
-   - results: Array of objects with "id", "score" (0-100), and "reason" (a 1-sentence personalized explanation in ENGLISH highlighting WHY Jane selected this event, explicitly referencing date, schedule, or key description details).`;
+4. MULTILINGUAL OUTPUT REQUIREMENTS:
+   - Detect the language of the user's query (French, Spanish, English, German, Italian, Portuguese, Dutch, etc.).
+   - Both "summaryMessage" and every "reason" MUST ALWAYS be written in the EXACT SAME LANGUAGE as the user's query (e.g., French query -> French; Spanish query -> Spanish; English query -> English; German query -> German). Default to English ONLY if the query is completely language-neutral.
+   - summaryMessage: A warm, intelligent, 1-2 sentence response from Jane in the user's language explaining what she selected (or if no exact match, offering close alternatives).
+   - results: Array of objects with "id", "score" (0-100), and "reason" (a 1-sentence personalized explanation in the user's language highlighting WHY Jane selected this event, explicitly referencing date, schedule, or key description details).`;
 
       const response = await generateContentWithFallback(
         {
@@ -1150,6 +1192,118 @@ ${JSON.stringify(eventListBrief, null, 2)}`,
         return res.status(504).json({ error: "Jane is taking longer than expected right now. Please try again in a few seconds." });
       }
       return res.status(500).json({ error: "Failed to match events with Jane. Please try again shortly." });
+    }
+  });
+
+  // On-demand content translation endpoint (Pro bios, reviews, events, guides/articles, marketplace listings)
+  const TRANSLATE_LANG_NAMES: Record<string, string> = {
+    fr: "French",
+    en: "English",
+    es: "Spanish",
+    de: "German",
+    it: "Italian",
+    pt: "Portuguese",
+    nl: "Dutch",
+  };
+  const translateCache = new Map<string, { translations: string[]; ts: number }>();
+  const TRANSLATE_CACHE_TTL_MS = 1000 * 60 * 60 * 24; // 24 hours
+  const TRANSLATE_CACHE_MAX = 400;
+
+  app.post("/api/translate", async (req, res) => {
+    const rawTargetLang = typeof req.body?.targetLang === "string" ? req.body.targetLang.trim().toLowerCase() : "";
+    const preserveMarkdown = req.body?.preserveMarkdown !== false;
+    const rawTexts = req.body?.texts;
+
+    if (!TRANSLATE_LANG_NAMES[rawTargetLang]) {
+      return res.status(400).json({ error: "Unsupported target language." });
+    }
+    if (!Array.isArray(rawTexts) || rawTexts.length === 0 || rawTexts.length > 10) {
+      return res.status(400).json({ error: "texts must be a non-empty array of up to 10 strings." });
+    }
+
+    const sanitizedTexts = rawTexts.map((t: any) => (typeof t === "string" ? t : "")).map((t) => t.slice(0, 10000));
+    const totalChars = sanitizedTexts.reduce((acc, s) => acc + s.length, 0);
+    if (totalChars === 0) {
+      return res.json({ translations: sanitizedTexts, targetLang: rawTargetLang });
+    }
+    if (totalChars > 14000) {
+      return res.status(400).json({ error: "Text content exceeds maximum translation length." });
+    }
+
+    const cacheKey = `v1_tr_${rawTargetLang}_${preserveMarkdown ? "md" : "txt"}_${sanitizedTexts.join("\u001f")}`;
+    const cached = translateCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < TRANSLATE_CACHE_TTL_MS) {
+      return res.json({ translations: cached.translations, targetLang: rawTargetLang, cached: true });
+    }
+
+    try {
+      const targetLangName = TRANSLATE_LANG_NAMES[rawTargetLang];
+      const sysInstruction = `You are a precise, natural translator for "MyCityUnlocked", a local expat and community guide app in Valencia, Spain.
+Translate each string in the provided JSON array into natural, idiomatic ${targetLangName}.
+
+RULES:
+1. Return an array "translations" of the EXACT SAME LENGTH and ORDER as the input array.
+2. Keep empty strings as empty strings "".
+3. If an item is already written in ${targetLangName}, return it cleanly as-is without adding commentary or quotes.
+4. ${preserveMarkdown
+        ? "PRESERVE ALL MARKDOWN FORMATTING EXACTLY (# headings, **bold**, *italic*, bullet lists, numbered lists, line breaks, and [label](url) links — translate only the readable link label, NEVER alter URLs)."
+        : "Preserve paragraph breaks and line breaks naturally without adding Markdown."
+      }
+5. Keep proper nouns (business names, street addresses, Valencia neighborhood names like Ruzafa, El Carmen, Paterna, Ciudad de las Artes), prices, phone numbers, email addresses, and emojis intact.
+6. Never add preambles, notes, or explanations — return ONLY the JSON object.`;
+
+      const response = await generateContentWithFallback(
+        {
+          contents: `Target language: ${targetLangName}\nInput JSON array (${sanitizedTexts.length} items):\n${JSON.stringify(sanitizedTexts)}`,
+          config: {
+            systemInstruction: sysInstruction,
+            responseMimeType: "application/json",
+            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+            temperature: 0.1,
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                translations: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                  description: "Translated strings in exact 1-to-1 order matching the input array."
+                }
+              },
+              required: ["translations"]
+            }
+          }
+        },
+        ["gemini-3.1-flash-lite", "gemini-4-hydrogen"]
+      );
+
+      const parsed = extractJsonFromModelResponse(response.text || "{}");
+      const rawTranslations = Array.isArray(parsed?.translations) ? parsed.translations : null;
+
+      if (!rawTranslations || rawTranslations.length !== sanitizedTexts.length) {
+        return res.status(502).json({ error: "Translation service returned an unexpected format. Please try again." });
+      }
+
+      const finalTranslations = rawTranslations.map((t: any, idx: number) =>
+        typeof t === "string" && sanitizedTexts[idx].trim() ? t : sanitizedTexts[idx]
+      );
+
+      if (translateCache.size >= TRANSLATE_CACHE_MAX) {
+        const oldestKey = translateCache.keys().next().value;
+        if (oldestKey) translateCache.delete(oldestKey);
+      }
+      translateCache.set(cacheKey, { translations: finalTranslations, ts: Date.now() });
+
+      return res.json({ translations: finalTranslations, targetLang: rawTargetLang });
+    } catch (error: any) {
+      console.error("[api/translate] Translation error:", error?.message || error);
+      const status = Number(error?.status || error?.statusCode) || 500;
+      if (isQuotaOrRateLimitError(error)) {
+        return res.status(429).json({ error: "Translation is momentarily busy. Please retry in a few seconds." });
+      }
+      if (status === 503 || status === 504) {
+        return res.status(status).json({ error: "Translation service is temporarily busy. Please try again." });
+      }
+      return res.status(500).json({ error: "Could not translate this content right now." });
     }
   });
 

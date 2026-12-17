@@ -13,6 +13,7 @@ import {
 } from '../utils/eventFormatter';
 import { cn } from '../lib/utils';
 import { DiscoverCardEventSkeleton } from './CardSkeletons';
+import { TranslateControl } from './TranslateControl';
 
 interface LandingEventHighlightsCardProps {
   events: Event[];
@@ -226,6 +227,11 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
 }) => {
   const [currentDate, setCurrentDate] = useState(() => new Date());
   const [selectedEventForModal, setSelectedEventForModal] = useState<Event | null>(null);
+  const [translatedModalEvent, setTranslatedModalEvent] = useState<{ title: string; description: string } | null>(null);
+
+  useEffect(() => {
+    setTranslatedModalEvent(null);
+  }, [selectedEventForModal?.id]);
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
@@ -671,7 +677,7 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
     const drag = dragRef.current;
     if (!drag.active) return;
 
-    const wasHorizontal = drag.axis === 'horizontal' || drag.moved;
+    const wasDragged = drag.moved;
     const startStep = drag.startStep;
     const now = performance.now();
     const fingerVelX = computeReleaseVelocity(drag.samples, now); // px/ms (+ = right, - = left)
@@ -679,6 +685,7 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
     drag.active = false;
     drag.mode = 'none';
     drag.axis = 'undecided';
+    drag.moved = false;
     drag.samples = [];
     isPausedRef.current = false;
     lastManualInteractRef.current = Date.now();
@@ -688,8 +695,8 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
       viewportRef.current.classList.add('md:cursor-grab');
     }
 
-    if (wasHorizontal) {
-      suppressClickUntilRef.current = now + 140;
+    if (wasDragged) {
+      suppressClickUntilRef.current = now + 180;
     }
 
     if (count <= 1) {
@@ -767,7 +774,7 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
       const dy = touch.clientY - drag.startY;
 
       if (drag.axis === 'undecided') {
-        if (Math.abs(dx) < 5 && Math.abs(dy) < 5) return;
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
         if (Math.abs(dy) > Math.abs(dx) * 1.05) {
           // Vertical scroll gesture: release immediately so native page scrolling is 100% untouched
           drag.axis = 'vertical';
@@ -1002,7 +1009,7 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
             dragRef.current = {
               active: true,
               mode: 'mouse',
-              axis: 'horizontal',
+              axis: 'undecided',
               startX: e.clientX,
               startY: e.clientY,
               startPos: posRef.current,
@@ -1011,16 +1018,20 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
               samples: [{ x: e.clientX, t: now }],
             };
             isPausedRef.current = true;
-            if (viewportRef.current) {
-              viewportRef.current.classList.add('cursor-grabbing');
-              viewportRef.current.classList.remove('md:cursor-grab');
-            }
           }}
           onPointerMove={(e) => {
             const drag = dragRef.current;
             if (!drag.active || drag.mode !== 'mouse') return;
             const dx = e.clientX - drag.startX;
-            if (Math.abs(dx) > 5) drag.moved = true;
+            if (!drag.moved) {
+              if (Math.abs(dx) < 6) return;
+              drag.moved = true;
+              drag.axis = 'horizontal';
+              if (viewportRef.current) {
+                viewportRef.current.classList.add('cursor-grabbing');
+                viewportRef.current.classList.remove('md:cursor-grab');
+              }
+            }
             const now = performance.now();
             drag.samples.push({ x: e.clientX, t: now });
             if (drag.samples.length > 6) drag.samples.shift();
@@ -1191,7 +1202,7 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
                       )}
                     </div>
                     <h3 className="text-xl sm:text-2xl font-bold font-display text-white drop-shadow-md leading-tight break-words">
-                      {selectedEventForModal.title}
+                      {translatedModalEvent?.title || selectedEventForModal.title}
                     </h3>
                   </div>
                 </div>
@@ -1273,10 +1284,25 @@ export const LandingEventHighlightsCard: React.FC<LandingEventHighlightsCardProp
                   {/* Description with full Markdown support (headers ###, lists, bold, links, sections) */}
                   {selectedEventForModal.description && (
                     <div className="space-y-2">
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">About this event</h4>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">About this event</h4>
+                        <TranslateControl
+                          texts={[selectedEventForModal.title || '', selectedEventForModal.description || '']}
+                          itemKey={selectedEventForModal.id}
+                          preserveMarkdown
+                          size="sm"
+                          onTranslated={(res) => {
+                            if (!res) {
+                              setTranslatedModalEvent(null);
+                            } else {
+                              setTranslatedModalEvent({ title: res[0], description: res[1] });
+                            }
+                          }}
+                        />
+                      </div>
                       <div className="markdown-body text-slate-700 leading-relaxed text-sm sm:text-base space-y-3">
                         <SimpleMarkdown>
-                          {selectedEventForModal.description}
+                          {translatedModalEvent?.description || selectedEventForModal.description}
                         </SimpleMarkdown>
                       </div>
                     </div>

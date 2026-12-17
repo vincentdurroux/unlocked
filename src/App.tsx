@@ -8,6 +8,8 @@ import { getCategoryWithEmoji, parseDescriptionSections, renderFormattedContent,
 import { ReferralSurveyModal, REFERRAL_OPTIONS } from './components/ReferralSurveyModal';
 import { MobileAppDownloadBanner } from './components/MobileAppDownloadBanner';
 import { JaneRefinementChat } from './components/JaneRefinementChat';
+import { TranslateControl } from './components/TranslateControl';
+import type { SupportedTranslateLang } from './services/translationService';
 import { janeLearningService, createJaneSessionId, type JaneChatTurn, type JaneLearningRule } from './services/janeLearningService';
 
 const AdminAiEventSearch = React.lazy(() => import('./components/AdminAiEventSearch').then(m => ({ default: m.AdminAiEventSearch })));
@@ -7586,9 +7588,11 @@ function AdDetailModal({
 
   const [currentStatus, setCurrentStatus] = useState<'available' | 'pending' | 'sold'>((ad.status as any) || 'available');
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
+  const [translatedAd, setTranslatedAd] = useState<{ title: string; description: string } | null>(null);
 
   useEffect(() => {
     setCurrentStatus((ad.status as any) || 'available');
+    setTranslatedAd(null);
   }, [ad.id, ad.status]);
 
   const handleUpdateStatus = async (newStatus: 'available' | 'pending' | 'sold') => {
@@ -7880,7 +7884,7 @@ function AdDetailModal({
                   <p className="text-xs font-bold text-purple-600 uppercase tracking-widest mb-1 flex items-center gap-1.5">
                     <span>{ad.category}</span>
                   </p>
-                  <h3 className="text-2xl font-bold text-slate-900 font-display">{ad.title}</h3>
+                  <h3 className="text-2xl font-bold text-slate-900 font-display">{translatedAd?.title || ad.title}</h3>
                 </div>
                 <div className="text-2xl font-extrabold text-purple-700 shrink-0">
                   {price}
@@ -8058,9 +8062,24 @@ function AdDetailModal({
             </div>
 
             <div className="space-y-3">
-              <h4 className="font-bold text-slate-900">Description</h4>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="font-bold text-slate-900">Description</h4>
+                <TranslateControl
+                  texts={[ad.title || '', cleanAdDescription(ad.description) || '']}
+                  itemKey={ad.id}
+                  preserveMarkdown
+                  size="sm"
+                  onTranslated={(res) => {
+                    if (!res) {
+                      setTranslatedAd(null);
+                    } else {
+                      setTranslatedAd({ title: res[0], description: res[1] });
+                    }
+                  }}
+                />
+              </div>
               <div className="markdown-body text-slate-700 text-sm leading-relaxed">
-                <SimpleMarkdown isPlain={true}>{cleanAdDescription(ad.description) || "No description provided for this item."}</SimpleMarkdown>
+                <SimpleMarkdown isPlain={true}>{translatedAd?.description || cleanAdDescription(ad.description) || "No description provided for this item."}</SimpleMarkdown>
               </div>
             </div>
 
@@ -18441,6 +18460,8 @@ const DirectoryProCardItem = React.memo(function DirectoryProCardItem({
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [shared, setShared] = useState(false);
   const [showMiniMap, setShowMiniMap] = useState(false);
+  const [translatedBio, setTranslatedBio] = useState<string | null>(null);
+  const [translatedReviews, setTranslatedReviews] = useState<Record<string, string>>({});
 
   const displayReviewCount = pro.review_count || 0;
   const displayRating = pro.rating || 0;
@@ -18803,11 +18824,24 @@ const DirectoryProCardItem = React.memo(function DirectoryProCardItem({
             !isExpanded && "line-clamp-2"
           )}>
             {isExpanded ? (
-              <div className="markdown-body text-slate-700 leading-relaxed text-sm md:text-base pt-2">
-                <SimpleMarkdown isPlain={true}>{pro.bio}</SimpleMarkdown>
+              <div className="space-y-2.5 pt-2">
+                <div className="markdown-body text-slate-700 leading-relaxed text-sm md:text-base">
+                  <SimpleMarkdown isPlain={true}>{translatedBio || pro.bio}</SimpleMarkdown>
+                </div>
+                {currentUser && pro.bio && (
+                  <div className="pt-0.5">
+                    <TranslateControl
+                      texts={[pro.bio]}
+                      itemKey={pro.id}
+                      preserveMarkdown
+                      size="xs"
+                      onTranslated={(res) => setTranslatedBio(res ? res[0] : null)}
+                    />
+                  </div>
+                )}
               </div>
             ) : (
-              pro.bio
+              translatedBio || pro.bio
             )}
           </div>
 
@@ -19104,7 +19138,28 @@ const DirectoryProCardItem = React.memo(function DirectoryProCardItem({
                             ))}
                           </div>
                         </div>
-                        <p className="text-xs text-slate-600 italic">"{review.comment}"</p>
+                        <p className="text-xs text-slate-600 italic">"{translatedReviews[String(review.id)] || review.comment}"</p>
+                        {currentUser && review.comment && (
+                          <div className="pt-0.5">
+                            <TranslateControl
+                              texts={[review.comment]}
+                              itemKey={review.id}
+                              preserveMarkdown={false}
+                              size="xs"
+                              onTranslated={(res) => {
+                                const revKey = String(review.id);
+                                setTranslatedReviews((prev) => {
+                                  if (!res) {
+                                    const next = { ...prev };
+                                    delete next[revKey];
+                                    return next;
+                                  }
+                                  return { ...prev, [revKey]: res[0] };
+                                });
+                              }}
+                            />
+                          </div>
+                        )}
                       </div>
                     ))
                   ) : (
@@ -22052,6 +22107,7 @@ function EventsView({
   const [internalLoading, setInternalLoading] = useState(propEvents === undefined);
   const loading = propLoading !== undefined ? propLoading : internalLoading;
   const [sharedEventId, setSharedEventId] = useState<string | null>(null);
+  const [translatedEvents, setTranslatedEvents] = useState<Record<string, { title: string; description: string; lang: SupportedTranslateLang }>>({});
 
   // Category filter state
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
@@ -22598,7 +22654,7 @@ function EventsView({
 
                   {/* Title */}
                   <h4 className={cn("font-bold font-display text-slate-900 leading-snug", isExpanded ? "text-2xl sm:text-3xl" : "text-lg line-clamp-2")}>
-                    {event.title}
+                    {translatedEvents[String(event.id)]?.title || event.title}
                   </h4>
 
                   {/* Jane AI Match snippet */}
@@ -22628,6 +22684,31 @@ function EventsView({
                         <span className="truncate">{event.location}</span>
                       </div>
                     )}
+                  </div>
+
+                  {/* On-demand Event Translation Toggle (persists seamlessly between collapsed & expanded) */}
+                  <div className="flex items-center">
+                    <TranslateControl
+                      texts={[event.title || '', event.description || '']}
+                      itemKey={event.id}
+                      externalActiveLang={translatedEvents[String(event.id)]?.lang ?? null}
+                      preserveMarkdown
+                      size={isExpanded ? 'sm' : 'xs'}
+                      onTranslated={(res, lang) => {
+                        const evKey = String(event.id);
+                        setTranslatedEvents((prev) => {
+                          if (!res || !lang) {
+                            const next = { ...prev };
+                            delete next[evKey];
+                            return next;
+                          }
+                          return {
+                            ...prev,
+                            [evKey]: { title: res[0], description: res[1], lang },
+                          };
+                        });
+                      }}
+                    />
                   </div>
 
                   {/* Non-expanded card footer */}
@@ -22729,7 +22810,7 @@ function EventsView({
                         {/* Structured Description */}
                         <div className="markdown-body text-slate-700 leading-relaxed text-sm sm:text-base space-y-3">
                           <SimpleMarkdown>
-                            {event.description || `Join us for ${event.title} at ${event.location}! This is a wonderful opportunity to meet community members and enjoy Valencia.`}
+                            {translatedEvents[String(event.id)]?.description || event.description || `Join us for ${translatedEvents[String(event.id)]?.title || event.title} at ${event.location}! This is a wonderful opportunity to meet community members and enjoy Valencia.`}
                           </SimpleMarkdown>
                         </div>
 
@@ -22851,11 +22932,19 @@ function GuideCardItem({
   onToggleExpand: () => void;
 }) {
   const [shared, setShared] = useState(false);
+  const [translatedArticle, setTranslatedArticle] = useState<{
+    title: string;
+    excerpt: string;
+    content: string;
+    lang: SupportedTranslateLang;
+  } | null>(null);
 
   const imageSrc = article.imageUrl || "/valencia.jpg";
   const categoryName = article.categoryTitle || "Valencia Guide";
 
-
+  const displayTitle = translatedArticle?.title || article.title;
+  const displayExcerpt = translatedArticle?.excerpt || article.excerpt;
+  const displayContent = translatedArticle?.content || article.content;
 
   return (
     <div
@@ -22874,7 +22963,7 @@ function GuideCardItem({
             <div className="w-20 h-20 sm:w-24 sm:h-24 lg:w-28 lg:h-28 rounded-2xl overflow-hidden shrink-0 relative shadow-inner">
               <img 
                 src={article.imageUrl} 
-                alt={article.title} 
+                alt={displayTitle} 
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" 
                 referrerPolicy="no-referrer"
               />
@@ -22895,11 +22984,32 @@ function GuideCardItem({
               )}
             </div>
             <h4 className="font-bold text-slate-950 text-base sm:text-lg line-clamp-2 leading-snug group-hover:text-brand-blue transition-colors">
-              {article.title}
+              {displayTitle}
             </h4>
             <p className="text-xs sm:text-sm text-slate-500 line-clamp-2 mt-0.5 leading-relaxed font-normal">
-              {article.excerpt}
+              {displayExcerpt}
             </p>
+            <div className="pt-0.5">
+              <TranslateControl
+                texts={[article.title || '', article.excerpt || '', article.content || '']}
+                itemKey={article.id}
+                externalActiveLang={translatedArticle?.lang ?? null}
+                preserveMarkdown
+                size="xs"
+                onTranslated={(res, lang) => {
+                  if (!res || !lang) {
+                    setTranslatedArticle(null);
+                  } else {
+                    setTranslatedArticle({
+                      title: res[0],
+                      excerpt: res[1],
+                      content: res[2],
+                      lang,
+                    });
+                  }
+                }}
+              />
+            </div>
           </div>
           <ChevronRight className="w-5 h-5 text-slate-300 group-hover:text-brand-blue transition-colors group-hover:translate-x-1 shrink-0" />
         </div>
@@ -22982,7 +23092,7 @@ function GuideCardItem({
                 )}
               </div>
               <h2 className="text-xl sm:text-3xl md:text-4xl font-black text-white font-display leading-tight drop-shadow-lg">
-                {article.title}
+                {displayTitle}
               </h2>
             </div>
           </div>
@@ -23002,28 +23112,49 @@ function GuideCardItem({
                     </p>
                   </div>
                 </div>
-                {(article.is_updated_2026 || article.tag === '2026 UPDATE' || (typeof article.title === 'string' && article.title.includes('2026 UPDATE'))) ? (
-                  <span className="text-[11px] text-white font-black bg-rose-500 px-3 py-1 rounded-full shadow-sm flex items-center gap-1.5 uppercase tracking-wider animate-pulse">
-                    <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                    2026 UPDATE
-                  </span>
-                ) : (
-                  <span className="text-[11px] text-emerald-800 font-semibold bg-white px-3 py-1 rounded-full border border-emerald-200 shadow-2xs">
-                    Updated for 2026
-                  </span>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  <TranslateControl
+                    texts={[article.title || '', article.excerpt || '', article.content || '']}
+                    itemKey={article.id}
+                    externalActiveLang={translatedArticle?.lang ?? null}
+                    preserveMarkdown
+                    size="sm"
+                    onTranslated={(res, lang) => {
+                      if (!res || !lang) {
+                        setTranslatedArticle(null);
+                      } else {
+                        setTranslatedArticle({
+                          title: res[0],
+                          excerpt: res[1],
+                          content: res[2],
+                          lang,
+                        });
+                      }
+                    }}
+                  />
+                  {(article.is_updated_2026 || article.tag === '2026 UPDATE' || (typeof article.title === 'string' && article.title.includes('2026 UPDATE'))) ? (
+                    <span className="text-[11px] text-white font-black bg-rose-500 px-3 py-1 rounded-full shadow-sm flex items-center gap-1.5 uppercase tracking-wider animate-pulse">
+                      <span className="w-1.5 h-1.5 rounded-full bg-white" />
+                      2026 UPDATE
+                    </span>
+                  ) : (
+                    <span className="text-[11px] text-emerald-800 font-semibold bg-white px-3 py-1 rounded-full border border-emerald-200 shadow-2xs">
+                      Updated for 2026
+                    </span>
+                  )}
+                </div>
               </div>
 
-              {article.excerpt && (
+              {displayExcerpt && (
                 <p className="text-slate-800 font-semibold italic text-base sm:text-lg leading-relaxed">
-                  "{article.excerpt}"
+                  "{displayExcerpt}"
                 </p>
               )}
             </div>
 
             {/* Full Guide Text */}
             <div className="markdown-body text-slate-800 leading-loose text-base sm:text-lg space-y-6 font-sans">
-              <SimpleMarkdown isPlain={true}>{article.content}</SimpleMarkdown>
+              <SimpleMarkdown isPlain={true}>{displayContent}</SimpleMarkdown>
             </div>
 
 
@@ -23604,6 +23735,7 @@ function MarketplaceView({
   const [confirmDeleteAdId, setConfirmDeleteAdId] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
   const [cardImageIndexes, setCardImageIndexes] = useState<Record<string, number>>({});
+  const [translatedAds, setTranslatedAds] = useState<Record<string, { title: string; description: string; lang: SupportedTranslateLang }>>({});
   const [savedAdIds, setSavedAdIds] = useState<string[]>(() => {
     try {
       const stored = localStorage.getItem('unlocked_marketplace_saved');
@@ -24391,13 +24523,34 @@ function MarketplaceView({
 
                       {/* Title */}
                       <h3 className="font-bold text-base text-slate-900 group-hover:text-purple-600 transition-colors line-clamp-1 leading-snug">
-                        {ad.title}
+                        {translatedAds[String(ad.id)]?.title || ad.title}
                       </h3>
 
                       {/* Brief description */}
                       <p className="text-xs text-slate-500 line-clamp-2 leading-relaxed">
-                        {cleanAdDescription(ad.description)}
+                        {translatedAds[String(ad.id)]?.description || cleanAdDescription(ad.description)}
                       </p>
+
+                      <div className="pt-0.5">
+                        <TranslateControl
+                          texts={[ad.title || '', cleanAdDescription(ad.description) || '']}
+                          itemKey={ad.id}
+                          externalActiveLang={translatedAds[String(ad.id)]?.lang ?? null}
+                          preserveMarkdown={false}
+                          size="xs"
+                          onTranslated={(res, lang) => {
+                            const adKey = String(ad.id);
+                            setTranslatedAds((prev) => {
+                              if (!res || !lang) {
+                                const next = { ...prev };
+                                delete next[adKey];
+                                return next;
+                              }
+                              return { ...prev, [adKey]: { title: res[0], description: res[1], lang } };
+                            });
+                          }}
+                        />
+                      </div>
                     </div>
 
                     {/* Footer: Seller & Time */}
@@ -24554,11 +24707,31 @@ function MarketplaceView({
                         )}
                       </div>
                       <h3 className="font-bold text-base text-slate-900 group-hover:text-purple-600 transition-colors truncate">
-                        {ad.title}
+                        {translatedAds[String(ad.id)]?.title || ad.title}
                       </h3>
                       <p className="text-xs text-slate-500 line-clamp-1 max-w-xl">
-                        {cleanAdDescription(ad.description)}
+                        {translatedAds[String(ad.id)]?.description || cleanAdDescription(ad.description)}
                       </p>
+                      <div className="pt-0.5">
+                        <TranslateControl
+                          texts={[ad.title || '', cleanAdDescription(ad.description) || '']}
+                          itemKey={ad.id}
+                          externalActiveLang={translatedAds[String(ad.id)]?.lang ?? null}
+                          preserveMarkdown={false}
+                          size="xs"
+                          onTranslated={(res, lang) => {
+                            const adKey = String(ad.id);
+                            setTranslatedAds((prev) => {
+                              if (!res || !lang) {
+                                const next = { ...prev };
+                                delete next[adKey];
+                                return next;
+                              }
+                              return { ...prev, [adKey]: { title: res[0], description: res[1], lang } };
+                            });
+                          }}
+                        />
+                      </div>
                     </div>
                   </div>
 
